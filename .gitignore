@@ -47,3 +47,7 @@ team_detection/output
 /logo_detection/wandb
 /video/node_modules
 /video/out
+/artifacts
+/dissertation
+/video
+.env
