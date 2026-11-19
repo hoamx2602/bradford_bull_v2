@@ -15,8 +15,16 @@ log = logging.getLogger("app.models")
 
 
 def resolve_device(requested: str) -> str:
-    """Map 'auto' to the best available backend: CUDA > MPS (Apple) > CPU."""
-    if requested and requested != "auto":
+    """Map 'auto' to the best available backend: CUDA > MPS (Apple) > CPU.
+
+    Toggle with the DEVICE env var / setting: auto | cuda | 0 | mps | cpu.
+    'cuda' and 'gpu' are aliases for the first CUDA device ('0'), which is
+    the form ultralytics expects.
+    """
+    requested = (str(requested).strip().lower() if requested is not None else "auto") or "auto"
+    if requested in ("cuda", "gpu"):
+        return "0"
+    if requested != "auto":
         return requested
     try:
         import torch
@@ -39,6 +47,81 @@ def get_logo_backend():
     from app.models_zoo.detectors import load_logo_backend
 
     return load_logo_backend(get_settings(), device())
+
+
+# RF-DETR variant name -> class. Loaded lazily so the rfdetr package is only
+# required when LOGO_BACKEND=rfdetr.
+def _rfdetr_class(variant: str):
+    import rfdetr
+
+    table = {
+        "nano": "RFDETRNano",
+        "small": "RFDETRSmall",
+        "medium": "RFDETRMedium",
+        "base": "RFDETRBase",
+        "large": "RFDETRLarge",
+        "2xlarge": "RFDETR2XLarge",
+    }
+    name = table.get(variant.lower())
+    if name is None or not hasattr(rfdetr, name):
+        raise ValueError(
+            f"unknown rfdetr_variant {variant!r}; expected one of {sorted(table)}"
+        )
+    return getattr(rfdetr, name)
+
+
+@lru_cache
+def get_rfdetr_logo_model():
+    """Load the fine-tuned RF-DETR logo detector from its .pth checkpoint.
+
+    Device follows the DEVICE toggle (auto | cuda | 0 | mps | cpu); rfdetr
+    >=1.9 runs on Apple MPS. Variant / resolution / class names come from the
+    run's training_config.json when the settings leave them on auto (see
+    Settings.rfdetr_*). We optimise for inference once (best-effort).
+    """
+    import os
+
+    from app.config import RFDETR_CLASS_NAMES, rfdetr_checkpoint_meta
+
+    settings = get_settings()
+    path = settings.resolved_rfdetr_model_path()
+    meta = rfdetr_checkpoint_meta(path)
+
+    variant = settings.rfdetr_variant
+    if variant.lower() == "auto":
+        variant = meta.get("variant", "large")
+    cls = _rfdetr_class(variant)
+
+    kwargs = {"pretrain_weights": path}
+    resolution = settings.rfdetr_resolution or meta.get("resolution")
+    if resolution:
+        kwargs["resolution"] = int(resolution)
+
+    dev = device()
+    rf_device = f"cuda:{dev}" if dev.isdigit() else dev  # 'mps' / 'cpu' / 'cuda:N'
+    if rf_device == "mps":
+        # Let the odd op without an MPS kernel fall back to CPU instead of failing.
+        os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+    kwargs["device"] = rf_device
+
+    log.info(
+        "loading RF-DETR logo model (%s, res=%s, device=%s): %s",
+        variant, kwargs.get("resolution", "default"), rf_device, path,
+    )
+    model = cls(**kwargs)
+
+    source = settings.rfdetr_class_names_source.lower()
+    if source == "auto" and meta.get("class_names"):
+        model.logolens_class_names = meta["class_names"]  # class_id indexes directly
+        log.info("RF-DETR class names from %s", meta["source"])
+    else:
+        off = settings.rfdetr_class_offset
+        model.logolens_class_names = ["?"] * off + list(RFDETR_CLASS_NAMES)
+    try:
+        model.optimize_for_inference()
+    except Exception as exc:  # pragma: no cover - optional fast path
+        log.warning("rfdetr optimize_for_inference skipped: %s", exc)
+    return model
 
 
 @lru_cache

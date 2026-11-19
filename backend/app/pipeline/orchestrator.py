@@ -10,6 +10,7 @@ task call, so the queue choice never leaks into the analysis logic.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from app.db.base import session_scope
 from app.db.repository import AnalysisRepository, JobRepository
@@ -28,8 +29,14 @@ P_DETECT_END = 80
 P_EXPOSURE = 92
 P_PRICING = 98
 
+# (percent, stage, detail) — mirrors each DB progress write to the caller.
+ProgressCb = Callable[[int, str, str], None]
 
-def run_analysis(job_id: str) -> None:
+
+def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
+    """Run every stage for `job_id`. `progress_cb(pct, stage, detail)` mirrors the
+    DB progress updates to a caller that has no HTTP polling loop (the CLI
+    runner); the web flow leaves it None and reads progress off the job row."""
     settings = get_settings()
     storage = get_storage()
 
@@ -47,13 +54,19 @@ def run_analysis(job_id: str) -> None:
             "placement_type": job.placement_type,
             "cpm_base": job.cpm_base,
             "kit": getattr(job, "kit", None) or "away",
+            "team_refs_key": getattr(job, "team_refs_key", None),
         }
+
+    def _update(pct: int, stage: str, detail: str) -> None:
+        _write_progress(job_id, pct, stage, detail)
+        if progress_cb is not None:
+            progress_cb(pct, stage, detail)
 
     try:
         video_path = storage.local_path(ctx["storage_key"])
 
         # 2. Ingest / probe.
-        _update(job_id, P_INGEST, "frames", "Reading video metadata")
+        _update(P_INGEST, "frames", "Reading video metadata")
         meta = ingest.probe(video_path)
 
         total = frames.expected_sample_count(meta, settings.sample_fps)
@@ -76,13 +89,19 @@ def run_analysis(job_id: str) -> None:
         team_refs = None  # kept for the team-detection video's fresh pass
         if settings.team_filter_enabled:
             try:
-                from pathlib import Path as _Path
-
                 from app.pipeline.teamid.tracker import TeamTracker
 
                 refs = None
-                if not _Path(settings.resolved_team_refs()).exists() and settings.team_auto_refs:
-                    _update(job_id, P_TEAM, "team",
+                if ctx["team_refs_key"]:
+                    # Teams picked manually for this upload (inline team step) —
+                    # highest priority, overrides global file and auto guess.
+                    import pickle as _pickle
+
+                    _update(P_TEAM, "team", "Using manually selected teams")
+                    with storage.local_path(ctx["team_refs_key"]).open("rb") as _f:
+                        refs = _pickle.load(_f)
+                elif settings.team_auto_refs:
+                    _update(P_TEAM, "team",
                             f"Identifying target-team kit ({ctx['kit']})")
                     from app.pipeline.teamid.bootstrap import build_refs_from_video
 
@@ -100,7 +119,7 @@ def run_analysis(job_id: str) -> None:
         for t, frame in frames.iter_sampled_frames(video_path, meta, settings.sample_fps):
             dets = detector.infer(frame, t)
             visibility.annotate(dets)
-            if team_tracker is not None and dets:
+            if team_tracker is not None:
                 tracked = team_tracker.process(frame)
                 team_tracker.annotate(dets, tracked)
                 kept = [d for d in dets if d.on_target_team]
@@ -117,16 +136,38 @@ def run_analysis(job_id: str) -> None:
                 frac = min(1.0, n / max(1, total))
                 pct = int(P_DETECT_START + frac * (P_DETECT_END - P_DETECT_START))
                 _update(
-                    job_id, pct, "detect",
+                    pct, "detect",
                     f"{n}/{total} frames · {len(set(d.brand_key for d in all_dets))} brands",
                 )
 
         # 4. Exposure aggregation (Tier 2).
-        _update(job_id, P_EXPOSURE, "exposure", "Quality-weighted segments")
+        _update(P_EXPOSURE, "exposure", "Quality-weighted segments")
         logos = exposure.aggregate_logos(all_dets, settings.sample_fps)
 
+        # 4b. Per-detection "exposure facts" — the raw Tier-1 factor components
+        #     per (zone, brand). Persisted separately so the location breakdown's
+        #     AI-percentage can be recomputed under any subset of enabled factors
+        #     without re-running detection. Only zone-attributed (and team-kept,
+        #     since all_dets is already filtered) detections are kept.
+        sample_dt = 1.0 / max(0.1, settings.sample_fps)
+        facts = [
+            {
+                "t": round(d.t, 3),
+                "zone": d.body_zone,
+                "brandKey": d.brand_key,
+                "brandName": d.brand_name,
+                "size": round(d.f_size, 4),
+                "pos": round(d.f_pos, 4),
+                "clarity": round(d.f_clarity, 4),
+                "obb": round(d.f_obb, 4),
+                "durSec": round(sample_dt, 3),
+            }
+            for d in all_dets
+            if d.body_zone is not None
+        ]
+
         # 5. Pricing (Tier 3).
-        _update(job_id, P_PRICING, "pricing", "Computing EMV per brand")
+        _update(P_PRICING, "pricing", "Computing EMV per brand")
         pricing.price_logos(
             logos,
             cpm_base=ctx["cpm_base"],
@@ -142,7 +183,7 @@ def run_analysis(job_id: str) -> None:
         timeline_dets = all_dets
         timeline_fps = settings.sample_fps
         if settings.preview_enabled:
-            _update(job_id, P_PRICING, "preview", "Rendering annotated video")
+            _update(P_PRICING, "preview", "Rendering annotated video")
             from app.pipeline.annotate import render_preview
 
             preview_tmp = video_path.parent / f"{video_path.stem}_preview.mp4"
@@ -150,6 +191,9 @@ def run_analysis(job_id: str) -> None:
                 video_path, meta.fps, meta.width, meta.height, detector.detect_boxes,
                 preview_tmp, max_width=settings.preview_width,
                 max_frames=settings.preview_max_frames, detect_imgsz=settings.preview_imgsz,
+                stabilize=settings.preview_stabilize,
+                coast=settings.preview_stab_coast,
+                min_hits=settings.preview_stab_min_hits,
             )
             if preview_path is not None:
                 # Restore the original upload's audio (OpenCV writes video-only).
@@ -164,8 +208,20 @@ def run_analysis(job_id: str) -> None:
                 preview_path.unlink(missing_ok=True)
                 if muxed != preview_path:
                     muxed.unlink(missing_ok=True)
-                timeline_dets = preview_dets
-                timeline_fps = meta.fps
+                # Use the smooth native-fps preview detections for the timeline
+                # ONLY when the preview actually spanned the whole video. The
+                # preview pass stops at preview_max_frames (~the first minute),
+                # so for longer videos its detections would truncate the
+                # timeline — there we keep the full-length 2fps analytics
+                # detections instead, so the bars cover the entire video (the
+                # preview clip itself stays a short annotated sample).
+                preview_secs = (
+                    settings.preview_max_frames / meta.fps if meta.fps > 0 else 0.0
+                )
+                preview_covers_all = meta.duration_seconds <= preview_secs + 1.0
+                if preview_covers_all:
+                    timeline_dets = preview_dets
+                    timeline_fps = meta.fps
 
         # 6b. Body-part segmentation overlay video. Engine selectable: "yolo"
         #     (YOLO11-seg+pose, runs on MPS/GPU, every frame → smooth) or
@@ -177,8 +233,18 @@ def run_analysis(job_id: str) -> None:
 
             seg_tmp = video_path.parent / f"{video_path.stem}_bodyseg.mp4"
             seg_path = None
-            if settings.bodyseg_engine == "yolo":
-                _update(job_id, P_PRICING, "bodyseg", "Body-part segmentation (YOLO-seg)")
+            # DensePose needs detectron2 (CUDA, no MPS) and isn't importable in
+            # every env (e.g. the rfdetr env). Rather than silently skip the whole
+            # stage, fall back to the pure-torch YOLO-seg engine so a bodyseg
+            # video is still produced wherever ultralytics runs.
+            engine = settings.bodyseg_engine
+            if engine == "densepose" and not _reg.densepose_available():
+                log.warning("bodyseg: DensePose not importable in this env — "
+                            "falling back to the YOLO-seg engine")
+                engine = "yolo"
+
+            if engine == "yolo":
+                _update(P_PRICING, "bodyseg", "Body-part segmentation (YOLO-seg)")
                 from app.pipeline.bodyseg_yolo import render_bodyseg_yolo_video
 
                 seg_path, bodyseg_groups = render_bodyseg_yolo_video(
@@ -187,8 +253,8 @@ def run_analysis(job_id: str) -> None:
                     max_frames=settings.bodyseg_max_frames, max_width=settings.bodyseg_width,
                     alpha=settings.bodyseg_alpha, imgsz=min(settings.imgsz, 960), conf=0.4,
                 )
-            elif _reg.densepose_available():
-                _update(job_id, P_PRICING, "bodyseg", "Body-part segmentation (DensePose)")
+            else:
+                _update(P_PRICING, "bodyseg", "Body-part segmentation (DensePose)")
                 from app.pipeline.bodyseg import render_bodyseg_video
 
                 seg_path, bodyseg_groups = render_bodyseg_video(
@@ -197,8 +263,6 @@ def run_analysis(job_id: str) -> None:
                     max_frames=settings.bodyseg_max_frames, max_width=settings.bodyseg_width,
                     alpha=settings.bodyseg_alpha,
                 )
-            else:
-                log.info("bodyseg skipped: densepose engine selected but not available")
 
             if seg_path is not None:
                 from app.pipeline.av import mux_audio
@@ -220,7 +284,7 @@ def run_analysis(job_id: str) -> None:
         teamdet_stats: dict = {}
         if settings.teamdet_video_enabled and team_tracker is not None:
             try:
-                _update(job_id, P_PRICING, "teamdet", "Rendering team-detection video")
+                _update(P_PRICING, "teamdet", "Rendering team-detection video")
                 from app.pipeline.av import mux_audio
                 from app.pipeline.teamdet_video import render_teamdet_video
                 from app.pipeline.teamid.tracker import TeamTracker
@@ -278,7 +342,7 @@ def run_analysis(job_id: str) -> None:
         with session_scope() as s:
             AnalysisRepository(s).create(
                 result, preview_key=preview_key, bodyseg_key=bodyseg_key,
-                teamdet_key=teamdet_key,
+                teamdet_key=teamdet_key, facts=facts,
             )
             JobRepository(s).mark_done(job_id, analysis_id)
         log.info("job %s done -> analysis %s (%d brands)", job_id, analysis_id, len(logos))
@@ -289,6 +353,6 @@ def run_analysis(job_id: str) -> None:
             JobRepository(s).mark_error(job_id, str(exc))
 
 
-def _update(job_id: str, pct: int, stage: str, detail: str) -> None:
+def _write_progress(job_id: str, pct: int, stage: str, detail: str) -> None:
     with session_scope() as s:
         JobRepository(s).update_progress(job_id, progress=pct, stage=stage, detail=detail)

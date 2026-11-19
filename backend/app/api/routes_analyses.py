@@ -6,12 +6,20 @@ import io
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.schemas import MatchEntryOut
+from app.api.xlsx_export import build_location_workbook
+from app.config import SPONSOR_DISPLAY, display_name
 from app.db.base import get_session
-from app.db.models import Analysis
-from app.db.repository import AnalysisRepository
+from app.db.models import Analysis, Job
+from app.db.repository import AnalysisRepository, SettingsRepository
+from app.pipeline.location_breakdown import (
+    compute_ai_adjusted,
+    compute_location_ai_percentages,
+    compute_zone_detail,
+)
 from app.storage import get_storage
 
 router = APIRouter(prefix="/api/analyses", tags=["analyses"])
@@ -41,6 +49,226 @@ def get_analysis(analysis_id: str, session: Session = Depends(get_session)) -> d
     if a is None:
         raise HTTPException(status_code=404, detail="Analysis not found")
     return a.result_json
+
+
+class AnalysisPatch(BaseModel):
+    eventName: str | None = None
+    videoName: str | None = None
+
+
+@router.patch("/{analysis_id}")
+def update_analysis(
+    analysis_id: str, body: AnalysisPatch, session: Session = Depends(get_session)
+) -> dict:
+    """Rename an analysis (event and/or video name). Blank values are ignored."""
+    ev = body.eventName.strip() if body.eventName else None
+    vn = body.videoName.strip() if body.videoName else None
+    if not ev and not vn:
+        raise HTTPException(status_code=422, detail="Nothing to update")
+    a = AnalysisRepository(session).rename(analysis_id, event_name=ev, video_name=vn)
+    if a is None:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    return {"id": a.id, "eventName": a.event_name, "videoName": a.video_name}
+
+
+def _brand_label(brand_key: str | None) -> str:
+    if not brand_key:
+        return ""
+    return SPONSOR_DISPLAY.get(brand_key, display_name(brand_key))
+
+
+def _analysis_kit(session: Session, analysis_id: str) -> str:
+    """Which kit this analysis was run on ("home" / "away").
+
+    Read from the originating job (drives which main sponsor is on the chest:
+    Top Notch on home/white, Floor Tonic on away/black). Defaults to "away".
+    """
+    job = (
+        session.query(Job)
+        .filter(Job.analysis_id == analysis_id)
+        .order_by(Job.created_at.desc())
+        .first()
+    )
+    return (job.kit if job and job.kit else "away")
+
+
+def _build_breakdown(
+    session: Session, a: Analysis, criteria: str | None
+) -> tuple[list[str], str, list[dict], dict[str, dict]]:
+    """Shared builder for the breakdown table + the per-anchor AI detail.
+
+    Returns (enabled_criteria, kit, rows, zone_detail). `rows` matches the JSON
+    the breakdown endpoint returns; `zone_detail` maps anchor id -> factor
+    metrics (used by the Excel export to explain each AI %).
+    """
+    settings_repo = SettingsRepository(session)
+    locations = settings_repo.list_locations()
+    overrides = settings_repo.get_overrides(a.id)
+    kit = _analysis_kit(session, a.id)
+
+    if criteria is not None:
+        enabled = [c.strip() for c in criteria.split(",") if c.strip()]
+    else:
+        enabled = settings_repo.get_ai_criteria()
+
+    facts = getattr(a, "facts_json", None) or []
+    zone_detail = compute_zone_detail(facts, enabled)
+    video_seconds = a.video_duration_seconds or 0.0
+
+    def effective_brand(loc) -> str | None:
+        """Logo at this location for this video: kit-aware default, beaten by a
+        per-video manual override."""
+        ov = overrides.get(loc.id)
+        default_brand = (
+            loc.brand_key_away if (kit == "away" and loc.brand_key_away) else loc.brand_key
+        )
+        return (ov.brand_key if ov and ov.brand_key else default_brand)
+
+    eff_brand = {loc.id: effective_brand(loc) for loc in locations}
+    # Only locations that actually have a logo get exposure — a slot with no
+    # sponsor (e.g. Collar Back) must not absorb a share of its anchor zone, and
+    # the zone's exposure splits across the logo'd locations sharing it only.
+    anchor_by_location = {
+        loc.id: loc.anchor_id for loc in locations if eff_brand[loc.id]
+    }
+    ai_pct = compute_location_ai_percentages(facts, enabled, anchor_by_location)
+
+    # A location only has a MEASURED value when its anchor zone was actually
+    # detected in this video. A mapped slot whose anchor never appeared (pose
+    # never resolved it, or the camera never showed it) is "no data" — its
+    # cells stay empty rather than reporting a computed 0.00 %, which would
+    # read as "measured zero exposure".
+    def _has_data(loc) -> bool:
+        return bool(eff_brand[loc.id]) and (
+            zone_detail.get(loc.anchor_id, {}).get("detections", 0) > 0
+        )
+
+    has_data = {loc.id: _has_data(loc) for loc in locations}
+
+    # AI Adjusted — reconcile measured AI % with the human reference (manual
+    # Human-AI % per row when set, else contractual Human %). Computed over the
+    # locations WITH data only, so the blend (and its 100 % total) isn't diluted
+    # by slots that contributed no measurement.
+    reference: dict[str, float] = {}
+    for loc in locations:
+        if not has_data[loc.id]:
+            continue
+        ov = overrides.get(loc.id)
+        human = (ov.human_percentage if ov and ov.human_percentage is not None
+                 else loc.human_percentage)
+        human_ai = ov.human_ai_percentage if ov else None
+        reference[loc.id] = human_ai if human_ai is not None else (human or 0.0)
+    adjust_weight = settings_repo.get_ai_adjust_weight()
+    ai_adj = compute_ai_adjusted(
+        {k: v for k, v in ai_pct.items() if has_data.get(k)}, reference, adjust_weight
+    )
+
+    rows = []
+    for loc in locations:
+        ov = overrides.get(loc.id)
+        brand_key = eff_brand[loc.id]
+        measured = has_data[loc.id]
+        human = (ov.human_percentage if ov and ov.human_percentage is not None
+                 else loc.human_percentage)
+        human_ai = ov.human_ai_percentage if ov else None
+        # Visibility = how much of the whole video the logo was on screen at this
+        # location: attributed on-screen seconds / video duration. Raw presence
+        # (not criteria-weighted), so it does not sum to 100 %. No measurement ->
+        # null, not 0.
+        on_screen = (
+            zone_detail.get(loc.anchor_id, {}).get("totalDuration", 0.0) if measured else None
+        )
+        visibility = (
+            round(on_screen / video_seconds * 100, 2)
+            if (measured and video_seconds) else None
+        )
+        rows.append({
+            "locationId": loc.id,
+            "locationName": loc.name,
+            "anchorId": loc.anchor_id,
+            "brandKey": brand_key,
+            "logo": _brand_label(brand_key),
+            "humanPercentage": round(human, 2),
+            "aiPercentage": ai_pct.get(loc.id) if measured else None,
+            "aiAdjusted": ai_adj.get(loc.id) if measured else None,
+            "visibility": visibility,
+            "onScreenSeconds": round(on_screen, 1) if measured else None,
+            "humanAiPercentage": human_ai,
+            "notes": ov.notes if ov else "",
+        })
+    return enabled, kit, rows, zone_detail
+
+
+@router.get("/{analysis_id}/location-breakdown")
+def location_breakdown(
+    analysis_id: str,
+    criteria: str | None = None,
+    session: Session = Depends(get_session),
+) -> dict:
+    """Per-location table: Location | Logo | Human % | AI % | Human-AI %.
+
+    Merges the global location taxonomy with this analysis's overrides, and
+    recomputes AI % from the stored exposure facts. `criteria` (comma-separated
+    factor keys) previews a different criteria set without saving; omitted, the
+    saved ai_criteria setting is used.
+    """
+    a: Analysis | None = AnalysisRepository(session).get(analysis_id)
+    if a is None:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    enabled, kit, rows, _ = _build_breakdown(session, a, criteria)
+    adjust_weight = SettingsRepository(session).get_ai_adjust_weight()
+    return {
+        "analysisId": analysis_id,
+        "kit": kit,
+        "enabledCriteria": enabled,
+        "adjustWeight": adjust_weight,
+        "rows": rows,
+    }
+
+
+@router.get("/{analysis_id}/location-export.xlsx")
+def export_location_xlsx(
+    analysis_id: str,
+    criteria: str | None = None,
+    session: Session = Depends(get_session),
+):
+    """Excel workbook of the location breakdown + the parameters behind each AI %."""
+    a: Analysis | None = AnalysisRepository(session).get(analysis_id)
+    if a is None:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    enabled, kit, rows, zone_detail = _build_breakdown(session, a, criteria)
+    content = build_location_workbook(
+        analysis=a, rows=rows, zone_detail=zone_detail, enabled=enabled, kit=kit
+    )
+    filename = f"{a.event_name or a.video_name or 'analysis'}_locations.xlsx".replace(" ", "_")
+    return StreamingResponse(
+        iter([content]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+class LocationOverrideIn(BaseModel):
+    locationId: str
+    brandKey: str | None = None
+    humanPercentage: float | None = None
+    humanAiPercentage: float | None = None
+    notes: str | None = None
+
+
+@router.put("/{analysis_id}/location-overrides")
+def save_location_overrides(
+    analysis_id: str,
+    rows: list[LocationOverrideIn],
+    session: Session = Depends(get_session),
+) -> dict:
+    a = AnalysisRepository(session).get(analysis_id)
+    if a is None:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    SettingsRepository(session).save_overrides(
+        analysis_id, [r.model_dump() for r in rows]
+    )
+    return {"saved": True, "count": len(rows)}
 
 
 @router.get("/{analysis_id}/video")
