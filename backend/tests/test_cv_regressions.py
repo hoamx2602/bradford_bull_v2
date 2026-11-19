@@ -93,7 +93,25 @@ def test_home_kit_keeps_shaded_white_and_excludes_coloured_kit():
     assert bradford_home_evidence(np.full((50, 50, 3), (180, 70, 100), dtype=np.uint8)) == OTHER
     assert bradford_home_evidence(np.full((50, 50, 3), (50, 210, 70), dtype=np.uint8)) == OTHER
     assert not _skin_mask(np.full((20, 20, 3), (0, 0, 230), dtype=np.uint8)).any()
-    assert bradford_home_evidence(np.full((50, 50, 3), 20, dtype=np.uint8)) is None
+    # A dark shirt is evidence of the opponent, not an abstention. Abstaining
+    # here let York's black kit collect only stray TARGET votes and no counter-
+    # votes, so a single stray vote turned a York player into Bradford.
+    assert bradford_home_evidence(np.full((50, 50, 3), 20, dtype=np.uint8)) == OTHER
+
+
+def test_home_kit_dark_rule_spares_white_shirt_with_big_dark_number():
+    """The dark-kit rule must not catch Bradford's own back: white fabric with
+    a large black number and a red chevron is still the home kit."""
+    from app.pipeline.teamid.jersey import bradford_home_evidence
+    back = np.full((50, 50, 3), 150, dtype=np.uint8)
+    back[:5] = (0, 0, 230)                 # red chevron
+    back[15:35, 15:35] = 20                # player number: 16% near-black
+    assert bradford_home_evidence(back, center_only=False) == TARGET
+
+    york = np.full((50, 50, 3), 25, dtype=np.uint8)
+    york[:5] = (0, 200, 230)               # yellow trim
+    york[20:30, 20:30] = 220               # white number
+    assert bradford_home_evidence(york, center_only=False) == OTHER
 
 
 def test_broadcast_cut_is_detected_without_resetting_identical_frames():
@@ -104,3 +122,37 @@ def test_broadcast_cut_is_detected_without_resetting_identical_frames():
     assert not tr._scene_changed(a)
     assert not tr._scene_changed(a)
     assert tr._scene_changed(b)
+
+
+def _logo(box, brand="klg"):
+    from app.pipeline.datatypes import Detection
+    return Detection(t=0.0, class_id=0, raw_name=brand, brand_key=brand, brand_name=brand.upper(),
+                     conf=0.8, xyxy=box, track_id=-1, frame_w=320, frame_h=240)
+
+
+def test_preview_box_follows_content_while_detector_misses():
+    from app.pipeline.annotate import _PreviewStabilizer
+    rng = np.random.default_rng(0)
+    patch = (rng.random((40, 60)) * 255).astype(np.uint8)
+    stab, dx, dy = _PreviewStabilizer(), 6, 2
+    for i in range(6):
+        frame = np.full((240, 320, 3), 90, np.uint8)
+        x, y = 40 + dx * i, 60 + dy * i
+        frame[y:y + 40, x:x + 60] = patch[..., None]
+        dets = [_logo((x, y, x + 60, y + 40))] if i < 3 else []   # detector misses 3 frames
+        out = stab.step(dets, i / 30, frame)
+    (box,) = [d.xyxy for d in out]
+    # A frozen box would sit 18 px behind the logo by now.
+    assert abs(box[0] - (40 + dx * 5)) < 2 and abs(box[1] - (60 + dy * 5)) < 2
+
+
+def test_preview_box_does_not_hop_to_neighbouring_sponsor():
+    from app.pipeline.annotate import _PreviewStabilizer
+    stab = _PreviewStabilizer()
+    for i in range(2):
+        out = stab.step([_logo((100, 100, 140, 120), "klg")], i / 30)
+    klg_id = out[0].track_id
+    # Next frame only the sponsor beside it fires: close by, little overlap.
+    for i in range(2, 4):
+        out = stab.step([_logo((120, 108, 160, 128), "mcp")], i / 30)
+    assert all(d.brand_key == "klg" for d in out if d.track_id == klg_id)

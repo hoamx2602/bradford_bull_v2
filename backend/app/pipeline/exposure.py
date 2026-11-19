@@ -26,6 +26,24 @@ def _duration_weight(duration: float) -> float:
     return 1.2
 
 
+def _mean(values) -> float:
+    vals = list(values)
+    return sum(vals) / len(vals) if vals else 0.0
+
+
+def _area_frac(det: Detection) -> float:
+    return det.area / max(1.0, det.frame_w * det.frame_h)
+
+
+def _position_label(run: list[Detection]) -> str:
+    """Where on screen the run sat, as a 3x3 grid cell (e.g. "centre-left")."""
+    fx = _mean(d.cx / max(1, d.frame_w) for d in run)
+    fy = _mean(d.cy / max(1, d.frame_h) for d in run)
+    col = "left" if fx < 1 / 3 else ("right" if fx > 2 / 3 else "centre")
+    row = "top" if fy < 1 / 3 else ("bottom" if fy > 2 / 3 else "middle")
+    return "centre" if (col, row) == ("centre", "middle") else f"{row}-{col}"
+
+
 def _build_segments_for_track(dets: list[Detection], sample_dt: float) -> list[dict]:
     """One track's detections -> one or more segments split on time gaps.
 
@@ -66,6 +84,18 @@ def _build_segments_for_track(dets: list[Detection], sample_dt: float) -> list[d
                 "endTime": round(end, 2),
                 "avgVisibility": round(mean_vis, 3),
                 "durationWeight": weight,
+                "peakVisibility": round(max(vis), 3),
+                # Reporting extras: the mean Tier-1 factors over the run, plus the
+                # on-screen geometry a sponsor report is expected to quote. They
+                # are descriptive only — visibility/quality are unchanged.
+                "avgConfidence": round(_mean(d.conf for d in run), 3),
+                "avgSizeScore": round(_mean(d.f_size for d in run), 4),
+                "avgPositionScore": round(_mean(d.f_pos for d in run), 4),
+                "avgScreenAreaPct": round(100.0 * _mean(_area_frac(d) for d in run), 4),
+                "avgCenterXPct": round(100.0 * _mean(d.cx / max(1, d.frame_w) for d in run), 1),
+                "avgCenterYPct": round(100.0 * _mean(d.cy / max(1, d.frame_h) for d in run), 1),
+                "screenPosition": _position_label(run),
+                "frameHits": len(run),
                 "_duration": duration,
                 "_quality": mean_vis * weight * duration,
             }
@@ -115,6 +145,12 @@ def aggregate_logos(detections: list[Detection], sample_fps: float) -> list[dict
                 "avgVisibilityScore": round(avg_vis, 2),
                 "segmentCount": len(segments),
                 "longestSegmentSeconds": round(longest, 1),
+                "avgSegmentSeconds": round(total_exposure / len(segments), 2),
+                "peakVisibilityScore": round(max(s["peakVisibility"] for s in segments), 3),
+                "avgConfidence": round(
+                    _mean(s["avgConfidence"] for s in segments), 3),
+                "avgScreenAreaPct": round(
+                    _mean(s["avgScreenAreaPct"] for s in segments), 4),
                 "_qualityRaw": quality_exposure,  # unrounded, for pricing
             }
         )

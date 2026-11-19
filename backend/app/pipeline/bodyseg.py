@@ -67,17 +67,24 @@ def _segment_frame(frame_bgr, predictor, counts: np.ndarray) -> np.ndarray:
 
     dp = inst.pred_densepose
     boxes = inst.pred_boxes.tensor.numpy().astype(int)
-    part_labels = dp.fine_segm.argmax(dim=1).numpy()    # (N, h_roi, w_roi)
-    fg_masks = dp.coarse_segm.argmax(dim=1).numpy()     # (N, h_roi, w_roi)
-
-    for lmap, fg, box in zip(part_labels, fg_masks, boxes):
+    # DensePose predicts the part map at a fixed 112x112 per person, whatever
+    # the box size. Taking argmax there and upsampling the LABELS turns every
+    # map cell into a hard block -- 5x on a close-up box, which is where the
+    # overlay looked like patchwork. Upsample the per-class scores instead and
+    # argmax at full size, so boundaries land per pixel.
+    for i, box in enumerate(boxes):
         x1, y1 = max(0, box[0]), max(0, box[1])
         x2, y2 = min(w, box[2]), min(h, box[3])
         if x2 <= x1 or y2 <= y1:
             continue
         bw, bh = x2 - x1, y2 - y1
-        lr = cv2.resize(lmap.astype(np.uint8), (bw, bh), interpolation=cv2.INTER_NEAREST)
-        fr = cv2.resize(fg.astype(np.uint8), (bw, bh), interpolation=cv2.INTER_NEAREST)
+        def _upsample(scores):
+            return torch.nn.functional.interpolate(
+                scores[i:i + 1].float(), size=(bh, bw),
+                mode="bilinear", align_corners=False).argmax(dim=1)[0].numpy().astype(np.uint8)
+
+        lr = _upsample(dp.fine_segm)
+        fr = _upsample(dp.coarse_segm)
         region = overlay[y1:y2, x1:x2]
         for pid in range(1, 25):
             m = (lr == pid) & (fr > 0)

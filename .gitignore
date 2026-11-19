@@ -88,3 +88,5 @@ match_reports/
 /dissertation/**/*.lof
 /dissertation/**/*.log
 /dissertation/**/*.out
+/artifacts
+/video

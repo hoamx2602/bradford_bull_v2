@@ -30,6 +30,7 @@ from app.pipeline.teamid.classifier import OTHER, TARGET, UNKNOWN, TeamClassifie
 from app.pipeline.teamid.features import color_feature, encode_crops_masked
 from app.pipeline.teamid.jersey import (
     box_trustworthy, boxes_contested, get_jersey_region, jersey_quality,
+    match_pose_boxes, torso_box_from_keypoints,
     bradford_home_evidence,
 )
 
@@ -102,6 +103,9 @@ class TeamTracker:
                                  decay=self.settings.team_vote_decay)
 
         self.person_model = registry.get_person_model()
+        # Pose gives the shirt's real position, so partial bodies (which
+        # broadcast close-ups are mostly made of) can still vote.
+        self.pose_model = registry.get_pose_model() if self.settings.team_pose_torso else None
         # A new job must not inherit BoT-SORT identities from a previous video.
         predictor = getattr(self.person_model, "predictor", None)
         for tracker in getattr(predictor, "trackers", []):
@@ -126,6 +130,21 @@ class TeamTracker:
         return difference > 20 and distance > .28
 
     # ── per-frame ────────────────────────────────────────────────────────
+
+    def _keypoints_for(self, frame, xyxys) -> dict[int, object]:
+        """person-box index -> that person's COCO keypoints (missing when the
+        pose model found nobody there)."""
+        if self.pose_model is None or len(xyxys) == 0:
+            return {}
+        s = self.settings
+        res = self.pose_model.predict(frame, imgsz=s.team_person_imgsz,
+                                      conf=s.team_person_conf, device=self.device,
+                                      verbose=False)
+        if not res or res[0].keypoints is None or res[0].boxes is None:
+            return {}
+        kp = res[0].keypoints.data.cpu().numpy()
+        pose_boxes = res[0].boxes.xyxy.cpu().numpy()
+        return {i: kp[j] for i, j in match_pose_boxes(xyxys, pose_boxes).items()}
 
     def process(self, frame) -> list[TrackedPerson]:
         """Track + classify all persons in this frame; returns stable labels."""
@@ -171,12 +190,18 @@ class TeamTracker:
         #     noise either way. Labels rely on clean, separated views.
         frame_h = frame.shape[0]
         contested = boxes_contested(xyxys)
-        regions, masks, quals = [], [], []
+        kpts_for = self._keypoints_for(frame, xyxys)
+        regions, masks, quals, posed_flags = [], [], [], []
         for i, box in enumerate(xyxys):
-            region, mask = get_jersey_region(frame, box)
+            kpts = kpts_for.get(i)
+            region, mask = get_jersey_region(frame, box, kpts)
             regions.append(region)
             masks.append(mask)
-            ok = box_trustworthy(box, frame_h) and not contested[i]
+            # A pose-located shirt is trustworthy by construction, so the
+            # geometric bbox guard only applies to the band fallback.
+            posed = torso_box_from_keypoints(kpts, frame.shape) is not None
+            posed_flags.append(posed)
+            ok = (posed or box_trustworthy(box, frame_h)) and not contested[i]
             quals.append(jersey_quality(region, mask) if ok else 0.0)
 
         # SigLIP — only tracks whose cached embedding is stale (or new).
@@ -208,7 +233,7 @@ class TeamTracker:
                 # The configured Bradford home kit has known white/red/yellow
                 # colours. Generic cluster centroids mix shaded views, so use
                 # explicit colour evidence and abstain when it is ambiguous.
-                team = bradford_home_evidence(regions[i])
+                team = bradford_home_evidence(regions[i], center_only=not posed_flags[i])
                 margin = .75 if team is not None else 0.0
             if tid >= 0 and team is not None and margin >= 0.1:
                 # Weight: crop quality × classification margin — ambiguous or

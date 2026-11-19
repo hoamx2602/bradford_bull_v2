@@ -242,6 +242,8 @@ class Settings(BaseSettings):
     team_min_vote_margin: float = Field(default=0.20, ge=0, le=1)
     team_min_votes: float = 2.0           # vote mass before an OTHER label may drop logos
     team_keep_unknown: bool = True        # keep logos on not-yet-confident tracks
+    team_pose_torso: bool = True          # locate the shirt from pose keypoints,
+                                          # not the bbox band (close-up footage)
     team_keep_unassigned: bool = False    # keep logos not attached to any person
 
     # ── Team-detection overlay video ─────────────────────────────────────
