@@ -75,5 +75,5 @@ Các khóa chính của AnalysisResult:
 
 ## Client frontend
 
-`logo-analytics/lib/api.ts` đóng gói toàn bộ các call trên (`createJob`,
+`dashboard/lib/api.ts` đóng gói toàn bộ các call trên (`createJob`,
 `getJob`, `listAnalyses`, `getAnalysis`, `videoUrl`, `bodysegVideoUrl`, `csvUrl`).

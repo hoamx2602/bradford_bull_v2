@@ -1,92 +1,56 @@
-# Python
+# This repo holds SOURCE only. Data (weights, runs, DB, uploads, videos,
+# reports) lives in ../bradford_bulls_data (LOGOLENS_DATA_DIR); demo/marketing
+# in ../bradford_bulls_deliverables; research/papers in ../bradford_bulls_research.
+
+# --- Secrets: never commit ---------------------------------------------------
+.env
+*.env
+!backend/.env.example
+
+# --- Python ------------------------------------------------------------------
 __pycache__/
 *.py[cod]
-*$py.class
 *.so
 .Python
-.venv/
+.venv*/
 venv/
 env/
 *.egg-info/
 .pytest_cache/
-
-# Outputs / cache (heavy)
-videos/
-output/
-cache/
-selected_frames/
-metadata/
-best_crops/
-auto_annotated_crops/
-*.pt
-*.onnx
-yolo*.pt
-
-# Notebooks
 .ipynb_checkpoints/
 
-# IDE
+# --- Node / Next.js ----------------------------------------------------------
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# --- Data that must never land in git (belongs in the data root) -------------
+*.pt
+*.pth
+*.onnx
+*.pkl
+*.db
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.zip
+*.pptx
+*.docx
+/data/
+/datasets/
+/runs/
+/backend/data/
+/training/data*/
+/training/runs/
+/training/wandb/
+/wandb/
+
+# --- OS / IDE / tools --------------------------------------------------------
+.DS_Store
 .vscode/
 .idea/
 *.swp
-.DS_Store
-
-# Settings (claude-code)
+.claude/settings.local.json
 .claude/scheduled_tasks.lock
-frame_extraction
-create_notebook.py
-/videos
-/short-clips
-team_detection/output
-/logo-dataset
-/logo_detection/data
-/draft
-/logo_detection/runs
-/runs
-/wandb
-/logo_detection/wandb
-/video/node_modules
-/logo_detection/synthetic
-# Full-match CLI runner (docs/12-full-match-report.md): input videos and the
-# generated Excel reports are data, not source. The README in match_input/ is
-# the only tracked file there.
-match_input/*
-!match_input/README.txt
-match_reports/
-
-# --- Secrets: never commit ---------------------------------------------------
-.env
-!backend/.env.example
-
-# --- Data / outputs backed up on Google Drive, not git (see docs/14-mac-migration.md)
-/datasets/
-/training-result/
-/logo_detection/meshes/
-/backend/data/
-# Presentation build outputs: keep scripts/notes/manifests, drop heavy media
-/artifacts/**/node_modules
-/artifacts/**/.chart-data-*/
-# Presentations ARE tracked; only intermediate build drafts are not
-/artifacts/**/build/*.pptx
-/artifacts/**/*.mp4
-/artifacts/**/*.zip
-/artifacts/**/*.jpg
-/artifacts/**/*.jpeg
-/artifacts/**/*.png
-/artifacts/**/*.pkl
-/artifacts/**/*.log
-/artifacts/**/*.ndjson
-# Dissertation: keep markdown + scripts, drop binaries/exports
-/dissertation/**/*.docx
-/dissertation/**/*.pdf
-/dissertation/**/*.png
-/dissertation/**/*.jpg
-/dissertation/**/*.jpeg
-/dissertation/**/*.mp4
-/dissertation/*_media/
-/dissertation/**/*.aux
-/dissertation/**/*.lof
-/dissertation/**/*.log
-/dissertation/**/*.out
-/artifacts
-/video

@@ -24,6 +24,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+from _paths import DATASET_DIR, RAW_COCO_DIR  # noqa: E402
 
 CLIP_RE = re.compile(r'^(clip_\d+)')
 
@@ -189,9 +190,9 @@ def main(args):
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
-    p.add_argument('--coco_dir', default='../logo-dataset/train',
+    p.add_argument('--coco_dir', default=str(RAW_COCO_DIR / 'train'),
                    help='Folder with _annotations.coco.json + images')
-    p.add_argument('--out_dir',  default='data', help='Output YOLO dataset dir')
+    p.add_argument('--out_dir',  default=str(DATASET_DIR), help='Output YOLO dataset dir')
     p.add_argument('--val_frac', type=float, default=0.18)
     p.add_argument('--seed',     type=int,   default=None,
                    help='Fix the clip-split seed; default None searches seeds '

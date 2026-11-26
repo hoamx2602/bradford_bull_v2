@@ -62,9 +62,9 @@ Setup done. Next steps:
        cd backend && source ../.venv/bin/activate
        uvicorn app.main:create_app --factory --reload --port 8000
   3. Start the frontend (separate terminal):
-       cd logo-analytics && npm install && npm run dev
-  4. Rebuild LogoLens_Bradford_Bulls_Findings_v5.pptx:
-       cd artifacts/bradford_review/build && python3 build_deck_v5.py
+       cd dashboard && npm install && npm run dev
+  4. (Deliverables live in ../bradford_bulls_deliverables) Rebuild the deck:
+       cd ../bradford_bulls_deliverables/artifacts/bradford_review/build && python3 build_deck_v5.py
      This copies the real v5 template and checks it against your current
      slide_data.json (see build_deck_v5.py's docstring for why it works
      this way instead of regenerating every chart from scratch).

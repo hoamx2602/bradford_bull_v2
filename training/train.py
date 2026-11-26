@@ -41,6 +41,7 @@ from pathlib import Path
 from ultralytics import YOLO
 
 HERE = Path(__file__).resolve().parent
+from _paths import DATASET_DIR, RUNS_DIR  # noqa: E402
 
 
 def patch_motion_blur(mb_p=0.30, blur_limit=(3, 15)):
@@ -122,7 +123,7 @@ def main(args):
         data=str(data),
         imgsz=args.imgsz,            # 1280: 1080p source + small logos
         pretrained=True,             # COCO transfer -> better on limited data
-        project=str(HERE / "runs"),
+        project=str(RUNS_DIR),
         name=args.name,
         device=args.device,
         seed=0,
@@ -165,7 +166,7 @@ def main(args):
         plots=True,
     )
 
-    best = HERE / "runs" / args.name / "weights" / "best.pt"
+    best = RUNS_DIR / args.name / "weights" / "best.pt"
     print(f"\nBest weights -> {best}")
     print("\n=== Honest eval on clip-level val set (best.pt) ===")
     m = YOLO(str(best)).val(data=str(data), imgsz=args.imgsz, plots=True)
@@ -178,7 +179,7 @@ def main(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--data", default="data/data.yaml")
+    p.add_argument("--data", default=str(DATASET_DIR / "data.yaml"))
     p.add_argument("--model", default="yolo26m.pt",
                    choices=["yolo26n.pt", "yolo26s.pt", "yolo26m.pt", "yolo26l.pt"])
     p.add_argument("--imgsz", type=int, default=1280)

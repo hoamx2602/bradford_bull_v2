@@ -24,10 +24,10 @@ tính **EMV (Equivalent Media Value)** cho từng brand và trực quan hóa tr�
 
 Các tài liệu nghiên cứu/thiết kế gốc — chi tiết hơn docs ở trên, đọc khi cần đào sâu:
 
-- [`LOGOS_Exposure_Pricing_Algorithm.md`](../LOGOS_Exposure_Pricing_Algorithm.md) — đặc tả đầy đủ thuật toán 3 tầng Visibility → Exposure → EMV
-- [`Production-System-Design.MD`](../Production-System-Design.MD) — phân tích thiết kế production system, roadmap 12–18 tháng
-- [`Motion-blur.MD`](../Motion-blur.MD) — nghiên cứu xử lý motion blur trong detection
-- [`TESTING_GUIDE.md`](../TESTING_GUIDE.md) — hướng dẫn test thủ công
+- [`bradford_bulls_research/notes/LOGOS_Exposure_Pricing_Algorithm.md`](../../bradford_bulls_research/notes/LOGOS_Exposure_Pricing_Algorithm.md) — đặc tả đầy đủ thuật toán 3 tầng Visibility → Exposure → EMV
+- [`bradford_bulls_research/notes/Production-System-Design.MD`](../../bradford_bulls_research/notes/Production-System-Design.MD) — phân tích thiết kế production system, roadmap 12–18 tháng
+- [`bradford_bulls_research/notes/Motion-blur.MD`](../../bradford_bulls_research/notes/Motion-blur.MD) — nghiên cứu xử lý motion blur trong detection
+- [`TESTING_GUIDE.md`](../../bradford_bulls_research/archive/frame_selector/TESTING_GUIDE.md) — hướng dẫn test thủ công
 - [`backend/README.md`](../backend/README.md) — README kỹ thuật của backend (setup chi tiết, env vars)
 
 ## Sơ đồ nhanh

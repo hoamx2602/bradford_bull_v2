@@ -1,4 +1,4 @@
-"""API response models (camelCase, matching logo-analytics/lib/types.ts).
+"""API response models (camelCase, matching dashboard/lib/types.ts).
 
 The heavy AnalysisResult is stored already-camelCased as a JSON blob and returned
 as-is, so we only model the thin envelopes (job status, match list entry) here.

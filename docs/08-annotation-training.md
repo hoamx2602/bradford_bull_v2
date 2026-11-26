@@ -44,8 +44,9 @@ Box bao sát logo, dư ≤5px mỗi cạnh.
 
 ## Train local
 
-Dataset YOLO format trong `logo_detection/`; train ra `runs/<name>/weights/best.pt`
-— backend tự pick bản mới nhất (`MODEL_PATH` để pin cụ thể).
+Dataset YOLO format trong `bradford_bulls_data/datasets/logo_detection/` (xem `training/_paths.py`);
+train ra `bradford_bulls_data/models/logo_detection_runs/<name>/weights/best.pt`. Backend **không** tự
+pick checkpoint mới: đặt `MODEL_PATH` / `RFDETR_MODEL_PATH` để dùng bản mới.
 
 > ⚠️ **ultralytics 8.3.40 bắt buộc** — weights hiện tại không detect trên 8.4.x.
 

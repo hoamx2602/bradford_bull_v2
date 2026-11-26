@@ -1,6 +1,6 @@
 # 5. Exposure & EMV — phương pháp tính
 
-> Đặc tả đầy đủ: [`LOGOS_Exposure_Pricing_Algorithm.md`](../LOGOS_Exposure_Pricing_Algorithm.md)
+> Đặc tả đầy đủ: [`bradford_bulls_research/notes/LOGOS_Exposure_Pricing_Algorithm.md`](../../bradford_bulls_research/notes/LOGOS_Exposure_Pricing_Algorithm.md)
 > (dựa trên ExposureEngine arxiv 2510.04739, Relo Metrics, Shikenso).
 > Tài liệu này tóm tắt phần đã triển khai trong code.
 

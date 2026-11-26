@@ -21,7 +21,7 @@
 |---|---|
 | Model không detect gì dù video có logo | **ultralytics ≠ 8.3.40** — `pip install ultralytics==8.3.40` |
 | `SigLIP unavailable ... sentencepiece` | Đã fix bằng vision-only (`SiglipVisionModel`). Nếu còn gặp: code cũ — pull bản mới |
-| Team filter `dropRate` ≈ 0% hoặc > 90% bất thường | Bootstrap chọn nhầm cluster — kiểm tra `data/kit_anchors/<kit>/` tồn tại; xem `data/auto_refs/*.pkl`; cuối cùng build refs tay (`scripts/build_team_refs.py`) |
+| Team filter `dropRate` ≈ 0% hoặc > 90% bất thường | Bootstrap chọn nhầm cluster — kiểm tra `bradford_bulls_data/backend/kit_anchors/<kit>/` tồn tại; xem `bradford_bulls_data/backend/auto_refs/*.pkl`; cuối cùng build refs tay (`scripts/build_team_refs.py`) |
 | `team filter disabled: ...` trong log | Stage tự tắt (thiếu refs/model/video không có người) — job vẫn chạy, kết quả KHÔNG filter |
 | Preview không play trên browser | Build OpenCV thiếu H.264 (`avc1`) → fallback `mp4v`. Cài `opencv-python-headless` bản chuẩn |
 | Video output mất tiếng | Thiếu ffmpeg — `pip install -e .` để có `imageio-ffmpeg`, hoặc cài ffmpeg vào PATH |
@@ -38,20 +38,20 @@ pytest tests/test_av.py -q               # audio mux (cần ffmpeg)
 pytest tests/test_bodyzones.py -q        # gán 18 kit slot
 ```
 
-Smoke test full luồng bằng clip thật: xem [`TESTING_GUIDE.md`](../TESTING_GUIDE.md)
-hoặc upload `team_detection/short-clips/clip_003_00-28.mp4` qua UI.
+Smoke test full luồng bằng clip thật: xem [`TESTING_GUIDE.md`](../../bradford_bulls_research/archive/frame_selector/TESTING_GUIDE.md)
+hoặc upload `bradford_bulls_data/media/team_detection_short-clips/clip_003_00-28.mp4` qua UI.
 
-## Dữ liệu trên đĩa (backend/data/)
+## Dữ liệu trên đĩa (bradford_bulls_data/backend/)
 
 | Đường dẫn | Nội dung |
 |---|---|
-| `data/app.db` | SQLite (jobs + analyses) |
-| `data/uploads/` | video gốc + preview/bodyseg đã render |
-| `data/kit_anchors/{home,away}/` | anchor crops từ ảnh kit |
-| `data/auto_refs/` | refs bootstrap từng video (debug) |
-| `data/team_refs.pkl` | refs thủ công (override, nếu có) |
+| `app.db` | SQLite (jobs + analyses) |
+| `uploads/` | video gốc + preview/bodyseg đã render |
+| `kit_anchors/{home,away}/` | anchor crops từ ảnh kit |
+| `auto_refs/` | refs bootstrap từng video (debug) |
+| `team_refs.pkl` | refs thủ công (override, nếu có) |
 
-## Scaling lên production (tóm tắt — chi tiết trong Production-System-Design.MD)
+## Scaling lên production (tóm tắt — chi tiết trong bradford_bulls_research/notes/Production-System-Design.MD)
 
 Mọi infra nằm sau interface, promote bằng env:
 
@@ -66,4 +66,4 @@ Mọi infra nằm sau interface, promote bằng env:
   `ZONE_GLSL`) — xem [Exposure & EMV](05-exposure-emv.md)
 - Brand mới: thêm `BRAND_DISPLAY` trong `config.py` (không bắt buộc — có fallback)
 - Stage pipeline mới: cập nhật `STAGE_TO_STEP` trong
-  `logo-analytics/app/processing/page.tsx` để màn processing map đúng bước
+  `dashboard/app/processing/page.tsx` để màn processing map đúng bước

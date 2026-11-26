@@ -56,7 +56,7 @@ def init_db() -> None:
 
 
 # Default kit-placement taxonomy from the customer's "Highlight Video" sheet,
-# mapped to the kit artwork (KIT/Home Kit.jpg, KIT/Away Kit.jpg).
+# mapped to the kit artwork (registry/super_league/clubs/bradford_bulls/kits/{home,away}.jpg).
 # (location_id, name, anchor_id, brand_home, brand_away, human_percentage).
 # brand_away is None when the sponsor is the same on both kits; only the main
 # chest differs (Top Notch on home/white, Floor Tonic on away/black). anchor_id

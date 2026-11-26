@@ -17,17 +17,17 @@
 From the repository root, using the CUDA environment:
 
 ```powershell
-& .venv-rfdetr/Scripts/python.exe backend/scripts/build_club_demo.py
-& .venv-rfdetr/Scripts/python.exe backend/scripts/refresh_team_demo.py
-& .venv-app/Scripts/python.exe backend/scripts/export_club_evidence.py
-& .venv-rfdetr/Scripts/python.exe backend/scripts/prepare_club_slides.py
+& .venv-rfdetr/Scripts/python.exe bradford_bulls_deliverables/scripts/build_club_demo.py
+& .venv-rfdetr/Scripts/python.exe bradford_bulls_deliverables/scripts/refresh_team_demo.py
+& .venv-app/Scripts/python.exe bradford_bulls_deliverables/scripts/export_club_evidence.py
+& .venv-rfdetr/Scripts/python.exe bradford_bulls_deliverables/scripts/prepare_club_slides.py
 $env:PYTHONPATH = 'D:/bradford_bull_v2/backend'
 & .venv-rfdetr/Scripts/python.exe -m pytest backend/tests/test_teamid.py backend/tests/test_cv_regressions.py backend/tests/test_bodyzones.py backend/tests/test_visibility.py -q
 ```
 
 The demo runs native-frame inference on two excerpts (18–28 s and 84–96 s) of the existing `M08_white_1080p.mp4` upload. Output is 1280×720, 25 fps, H.264. Both filtered/unfiltered videos reuse identical logo detections. The export uses the explicit matchsplit YOLO26m checkpoint and YOLO11x segmentation/pose models; it does not change global model settings or overwrite the database.
 
-`artifacts/bradford_review/manifest.json` and `*_detections.json` contain source offsets, model identity, per-frame detections and counts. `stored_evidence.json` is a read-only snapshot of historical analyses. The presentation builder is `artifacts/bradford_review/build/build_deck.mjs` and uses the bundled Node artifact runtime.
+`bradford_bulls_deliverables/artifacts/bradford_review/manifest.json` and `*_detections.json` contain source offsets, model identity, per-frame detections and counts. `stored_evidence.json` is a read-only snapshot of historical analyses. The presentation builder is `bradford_bulls_deliverables/artifacts/bradford_review/build/build_deck.mjs` and uses the bundled Node artifact runtime.
 
 ## Interpretation
 

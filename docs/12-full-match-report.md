@@ -31,18 +31,18 @@ nhiều phút và **không** ảnh hưởng số liệu report → mặc định
 ## 2. Quy trình
 
 ```bash
-# 1. Thả video vào thư mục input (tạo sẵn ở repo root)
-#    D:\bradford_bull_v2\match_input\
+# 1. Thả video vào thư mục input (trong data root, cạnh repo)
+#    <DATA_ROOT>/match_input/          (mặc định ../bradford_bulls_data/match_input/)
 
 # 2. Chạy
 conda activate bradford_bulls
 python backend/scripts/run_match_report.py --kit home
 
 # 3. Lấy report
-#    D:\bradford_bull_v2\match_reports\<tên video>_locations.xlsx
+#    <DATA_ROOT>/match_reports/<tên video>_locations.xlsx
 ```
 
-Mọi video trong `match_input/` được xử lý lần lượt. Video đã có analysis (cùng tên
+Mọi video trong `bradford_bulls_data/match_input/` được xử lý lần lượt. Video đã có analysis (cùng tên
 file + cùng kit) sẽ được **export lại luôn** thay vì chạy detection lần nữa; dùng
 `--force` để buộc chạy lại.
 
@@ -84,18 +84,18 @@ công decode.
 Team filter quyết định cầu thủ nào là Bradford. Nếu nó chọn nhầm đội thì **toàn bộ
 logo Bradford bị loại** và report vô nghĩa.
 
-- File toàn cục `backend/data/team_refs.pkl` được build cho **một kit** (hiện tại
+- File toàn cục `bradford_bulls_data/backend/team_refs.pkl` được build cho **một kit** (hiện tại
   là `away`/đen). Luồng web chỉ dùng lại file này khi nó tồn tại → chạy một trận
   **home** sẽ âm thầm dùng reference của kit away.
 - Vì vậy runner **luôn bootstrap reference từ chính video**, theo từng
-  `(video, kit)`, và cache ở `backend/data/auto_refs/<tên video>-<kit>.pkl`.
+  `(video, kit)`, và cache ở `bradford_bulls_data/backend/auto_refs/<tên video>-<kit>.pkl`.
 
 Bootstrap chọn đúng đội bằng cách so cụm jersey với **kit anchor** — ảnh áo đấu cắt
-từ artwork trong `KIT/`:
+từ artwork trong `registry/super_league/clubs/bradford_bulls/kits/`:
 
 ```bash
 python backend/scripts/make_kit_anchors.py
-# -> backend/data/kit_anchors/{home,away}/{front,back}.jpg
+# -> bradford_bulls_data/backend/kit_anchors/{home,away}/{front,back}.jpg
 ```
 
 Không có anchor, bootstrap phải đoán bằng độ sáng áo và sẽ bỏ cuộc khi hai kit

@@ -28,9 +28,9 @@ import os
 
 import yaml
 
-# Override with LOGO_DATA_DIR=/path/to/data; defaults to this repo's logo_detection/data
-# (previously hard-coded to C:\Users\xmai\Bradford\bradford_bull_v2\logo_detection\data).
-DATA_DIR = Path(os.environ.get("LOGO_DATA_DIR", Path(__file__).resolve().parents[1] / "logo_detection" / "data"))
+# Override with LOGO_DATA_DIR=/path/to/data; defaults to <DATA_ROOT>/datasets/logo_detection.
+from _paths import DATASET_DIR  # noqa: E402
+DATA_DIR = Path(os.environ.get("LOGO_DATA_DIR", DATASET_DIR))
 SPLITS = ["train", "val"]
 
 

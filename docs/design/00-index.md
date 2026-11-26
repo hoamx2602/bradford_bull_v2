@@ -1,0 +1,92 @@
+# Pipeline review — mục lục, thứ tự ưu tiên và lộ trình 3 tháng
+
+Bộ tài liệu này đánh giá từng công đoạn của LogoLens. Với mỗi công đoạn, nó chỉ ra điểm yếu kèm bằng chứng đo được, khảo sát SOTA, rồi chọn giải pháp phù hợp với dự án: chạy trên Mac MPS, ít thời gian label, broadcast rugby, phải tổng quát hoá sang CLB mới. Mỗi doc tự đứng được. File này nối chúng lại: giải quyết chỗ các doc chồng nhau và xếp việc vào 3 tháng.
+
+> **Lưu ý về con số.** Phần lớn con số trong các doc được đo trong repo (`app.db`, `bradford_bulls_deliverables/artifacts/team_filter_eval/`, clip held-out). Nhiều phép đo dùng chính output của detector làm "chuẩn", nên chúng cho biết **chiều hướng**, chưa phải độ chính xác tuyệt đối. Doc 09 mô tả benchmark có nhãn người để chốt các con số này.
+
+## 1. Các doc
+
+| # | Doc | Điểm yếu lớn nhất (đo được) | Giải pháp chọn | Effort |
+|---|---|---|---|---|
+| 01 | [Ingest, lấy mẫu, shot/broadcast](01-ingest-sampling-shots.md) | Tổng exposure ở 2 fps lệch +45 % so với 30 fps. Scorebug bị đọc thành Top Notch ở 295/780 frame. Timestamp `idx/fps` sai tới +25 %, và lệch +4,2 % với nguồn 25 fps. | Giữ 2 fps, dùng PTS, đếm presence theo brand. "Structure pass" gồm TransNetV2, mask overlay tĩnh, SigLIP shot-type, replay wipe, Apple Vision OCR. | 12–15 ngày |
+| 02 | [Logo detection & tổng quát hoá](02-logo-detection-generalisation.md) | Detector closed-set không có lựa chọn "không phải logo của ta". Dải conf 0,20–0,35 chỉ đúng 9 %, ECE ≈ 0,15. Toàn bộ dữ liệu train là áo home; Floor Tonic có 0 nhãn. | Giữ RF-DETR fine-tune theo CLB, thêm verifier SigLIP với gallery crop broadcast (AUROC 1,00 trên ca scoreboard), calibrate isotonic, onboarding CLB mới bán tự động (~6–8 giờ người). | 25–30 ngày |
+| 03 | [Logo tracking theo thời gian](03-logo-tracking-temporal.md) | 62–79 % track logo chỉ có 1 hit ở 2 fps. Segment bị phân mảnh 2,1×, cộng giây theo track over-count 1,6–2,8×. | HMM 2 trạng thái cho presence mỗi brand. Danh tính instance đi theo track **người**. Re-sample thích ứng ở đoạn mơ hồ. | 6–8 ngày |
+| 04 | [Team filter & ownership](04-team-filter-ownership.md) | Chỉ giữ 66,6 % logo Bradford, trong khi chỉ 0,25 % logo thật sự nằm ngoài kit. 76 % logo nằm trong close-up. Smallest-bbox mơ hồ ở 27 % ca. | Thiết kế v3: mặc định giữ, cộng mask overlay, brand verifier, ownership bằng mask (giải 88 % ca mơ hồ), probe veto τ cao, watchlist. Audit 300 detection. | 15–18 ngày |
+| 05 | [Body zones / pose](05-body-zones-pose.md) | Slot theo pose chỉ khớp quy định kit 50–60 %, lật trước/sau 19–25 %. AI % theo location bỏ qua brand (`routes_analyses.py:113-133`). | Lấy slot từ bảng brand→slot trong quy định kit. Pose chỉ dùng tách brand ở ≥2 slot và cắm cờ ca vô lý. Tiết kiệm 0,2 s/frame. | 3–4 ngày |
+| 06 | [Visibility & cảm nhận con người](06-visibility-perception.md) | VQS không có thang (median 0,009), floor 0,02 loại 81 % detection và làm méo thị phần brand. Conf ≠ visibility. Gaussian góc = 0,026, không phải 0,1. OBB viết ngược. | VQS v2 = P(người xem nhận ra logo trong 0,5 s) = L×O×Q, với L là legibility theo góc nhìn, O là tỉ lệ không bị che, Q là độ nét/tương phản. Brand familiarity tách sang lớp định giá, trần ±15 %, mặc định tắt. Hiệu chỉnh bằng nghiên cứu với fan. | 18–20 ngày + ethics |
+| 07 | [Exposure aggregation](07-exposure-aggregation.md) | Báo cáo chỉ giữ 24 % brand-seconds detector thấy. Trọng số 0,5/1,0/1,2 thực chất đo độ phân mảnh của tracker. Có 3 định nghĩa "giây" khác nhau. | Presence (doc 03) × chất lượng q ∈ [0,1]. Báo Screen / Clean / Episodes ≥1 s, kèm CI 95 % bằng cluster-bootstrap. | 6–8 ngày |
+| 08 | [Định giá / EMV](08-valuation-emv.md) | **Lỗi ×30 đang chạy trên `main` local.** Audience mặc định 2,4M không có nguồn. PlacementMultiplier ×1,4. Logo trên nhiều cầu thủ bị đếm lặp (+10,9 %). | Tách 3 lớp: exposure → 30-s-equivalent impacts (q ≤ 1, audience theo kênh) → £ theo CPT có nguồn. Monte Carlo P5/P50/P95, gọi là "Media Value Index", không gọi là ROI. | 12–16 ngày |
+| 09 | [Đánh giá & kiểm chứng](09-evaluation-verification.md) | Chưa từng so exposure seconds hay EMV với người. Các kiểm tra hiện có vòng tròn. Không con số nào có CI. Không có regression test trên video thật. | LL-Bench 3 tầng: golden clips, ảnh đóng băng, 3 trận held-out. Metric L1→L4. Audit 2 phía + PPI cho CI. Kiểm tra leave-one-kit/club-out. | ~15 ngày + 25–30 h label |
+
+| 10 | [Nền tảng generic / cold start CLB mới](10-generic-cold-start-platform.md) | CLB mới chưa có video thì không chạy được: detector closed-set, team refs và gallery đều cần video. | Localizer class-agnostic đa CLB, matcher tham chiếu × prior kit regulation × OCR, team clustering đặt tên bằng kit + lịch kit RFL, Kit Twin, tự học sau mỗi trận. Football là Sport Pack thứ hai. | 55–70 ngày (+15–20 football). Kế hoạch: [doc 11](11-plan-generic-platform.md) |
+
+**Tổng effort ước tính khoảng 112–134 ngày công, trong khi 3 tháng chỉ có khoảng 60 ngày.** Vì vậy mục 3 chia việc thành phải làm, nên làm và để sau.
+
+## 2. Chỗ các doc chồng nhau — quy ước chung
+
+1. **Nguyên nhân floor 0,02 loại phần lớn detection.** Doc 06 và 07 đo cùng hiện tượng và thống nhất về kết luận. Trên full match, nguyên nhân chính là tích **size × conf**: median ≈ 0,031 × 0,5 ≈ 0,016, đã dưới floor trước khi nhân position. Position chỉ là thủ phạm chính trên clip A. Hướng xử lý là **bỏ floor cứng**, không phải chỉnh Gaussian.
+2. **Một định nghĩa duy nhất cho điểm chất lượng q.** Ba doc đề xuất ba công thức gần giống nhau. Quy ước:
+   - **Doc 06 sở hữu q cho từng detection**: L×O×Q, không phụ thuộc brand, không có conf.
+   - **Doc 07 sở hữu phần gộp theo thời gian**: presence HMM, episodes, share-of-voice/clutter.
+   - **Doc 08 chỉ dùng kết quả của 07**: impacts → £. Familiarity và ngữ cảnh (replay/kịch tính) nằm ở doc 08 với trần ±15 %, mặc định tắt.
+   - Trong lúc chờ nghiên cứu với fan của doc 06, dùng bản q tạm của doc 07/08: size bão hoà, position nhẹ, legibility gate.
+3. **Confidence.** Không nhân conf thô vào bất cứ đâu. Conf đi qua calibration isotonic (doc 02), thành xác suất "đúng brand", rồi làm *emission* cho HMM presence (doc 03). Nó không phải một thừa số của visibility.
+4. **Tracking.** Doc 02, 03 và 04 cùng kết luận không track box logo ở 2 fps: logo đi theo track người của BoT-SORT. Vote brand (doc 02) và ownership (doc 04) dùng chung track người này.
+5. **Overlay/scorebug mask.** Doc 01 sở hữu phần này. Doc 02 và 04 chỉ tiêu thụ nó. Rủi ro chung: mask có thể xoá logo trên biển LED cố định. Biển LED vốn không tính vào giá trị kit, nhưng nếu sau này muốn báo cáo board thì phải xem lại.
+6. **Đổi thang EMV phải làm đồng thời.** Q mới lớn hơn QualityExposure cũ khoảng 20–30× (doc 07). Vì vậy sửa lỗi /30 (doc 08), bỏ floor (06/07) và đổi q phải đi cùng một release, kèm số "trước/sau" trên cùng trận. Nếu làm lẻ từng việc, số EMV sẽ nhảy lung tung trước mặt club.
+7. **Kết quả đo mới đính chính hai kết luận trước.** Note cũ "position factor là nguyên nhân floor" chỉ đúng với clip A. Con số "0,25 % logo ngoài kit" vẫn giữ, nhưng chỉ có 4 mẫu âm, nên không được phát biểu là đã đo được leak rate.
+
+## 3. Thứ tự ưu tiên (≈60 ngày công)
+
+### P0 — tuần 1–2: sửa lỗi rẻ, tác động lớn (~8 ngày)
+| Việc | Doc | Ghi chú |
+|---|---|---|
+| Đồng bộ `main` với `origin/main` để lấy lại bản sửa /30 (`cb4e5bd`). Sửa `test_pricing.py` đang assert công thức sai. | 08 | Phải làm trước mọi demo. |
+| `TEAM_KEEP_UNKNOWN=true` (default-keep) như bước đầu của v3. | 04 | Recall dự kiến 66,6 % → ~97 %. |
+| Bỏ `VISIBILITY_FLOOR` cứng và trọng số 0,5/1,0/1,2; báo Screen seconds theo brand presence. | 06, 07 | Đi cùng release với bản sửa /30 (mục 2.6). |
+| Nâng ngưỡng conf từ 0,20 lên ~0,35, hoặc calibrate ngay. | 02 | Dải 0,20–0,35 chỉ đúng 9 %. |
+| Static overlay mask cho scorebug và watermark. | 01 | Loại 355 FP, không xoá logo áo nào. |
+| Timestamp theo PTS; duration lấy từ stream. | 01 | |
+| Slot = bảng brand→slot; sửa AI % theo location cho đúng brand. | 05 | |
+| Dựng 6 golden clips làm regression test. | 09 | ~3 phút mỗi lần đổi code. |
+| **Nộp hồ sơ ethics** cho survey/nghiên cứu fan. | 06, 08 | Thời gian chờ 2–4 tuần, nên phải nộp sớm. |
+
+### P1 — tuần 3–6: đo được và giải thích được (~22 ngày)
+- **Label benchmark T2.** 3 trận held-out cộng 1 trận dev, lấy cửa sổ 10 s phân tầng theo shot type, ~25 h label. Chọn trận theo doc 04 §5: sân Odsal có biển quảng cáo, đối thủ quần trắng hoặc có sponsor trùng, trọng tài áo đỏ, trận mưa bùn. Phải kiểm tra leakage: doc 02 nghi clip F/G trùng fixture với tập train. (doc 09)
+- **Brand verifier** SigLIP + gallery, calibrate isotonic. (doc 02 + 04)
+- **HMM presence**, logo đi theo track người, CI bằng bootstrap. (doc 03 + 07)
+- **Mô hình định giá 3 lớp + Monte Carlo**, audience/CPT có nguồn; xin số BARB và YouTube Analytics từ club. (doc 08)
+
+### P2 — tuần 7–10: chất lượng và tổng quát hoá (~20 ngày)
+- Ownership bằng mask và probe veto τ cao, cùng quy trình click cho mỗi kit đối thủ. (doc 04)
+- Nghiên cứu với fan: 4AFC, so sánh cặp, WebGazer; fit L×O×Q để thay q tạm. (doc 06)
+- Structure pass: TransNetV2, shot-type, replay. Báo live / replay / graphic tách riêng. (doc 01)
+- Chạy thử onboarding CLB mới cho kit away (Floor Tonic) như một bài leave-one-kit-out, ghi lại số giờ người thực tế. (doc 02 + 09)
+
+### P3 — tuần 11–12: chốt số (~10 ngày)
+- Chạy full LL-Bench 2 lần (trước và sau) và báo cáo L1→L4 có CI. Dùng Bland–Altman cho exposure seconds. (doc 09)
+- Áp quy trình audit 300 + 60 lên một báo cáo trận thật cho club. (doc 09)
+- Viết chương kết quả cho dissertation.
+
+### Để sau (ngoài 3 tháng)
+- Auto-label bằng SAM3: cần kiểm tra licence trước.
+- Mô hình saliency video (UNISAL/TMFI).
+- Re-sample thích ứng full.
+- Khảo sát recall ~200 người, nếu ethics chậm.
+- Thành phần clutter đầy đủ: cần detector biết cả logo không phải của Bradford.
+
+## 4. Dữ liệu và quyết định cần từ club
+
+1. **Video:** ít nhất 3 trận full-match chưa dùng để train. Ưu tiên có 1 trận sân khách, mặc kit away.
+2. **Audience:** số BARB/Sky cho các trận Bradford, YouTube/Bulls TV Analytics, CPT hoặc rate card mà sponsor thực trả (doc 08 §3).
+3. **Quy định kit:** vị trí từng sponsor trên home/away/third kit, dùng cho bảng brand→slot (doc 05).
+4. **Quyết định chính sách:** replay có tính vào giá trị không? Brand familiarity có bật không? Biển LED có báo cáo riêng không?
+
+## 5. Rủi ro mở chung
+- Leakage giữa tập train và clip test chưa kiểm chứng được, vì dataset nằm trên máy Windows (doc 02).
+- Probe team filter mới chỉ test trong cùng một trận (doc 04).
+- Các ngưỡng legibility và clutter là giả định cho đến khi có nghiên cứu với fan (doc 06, 07).
+- Không có số audience công khai cho trận Super League thường, nên phần £ phải trình bày như khoảng phụ thuộc giả định (doc 08).
+- Licence: YOLOE là AGPL; licence của SAM 3 cần kiểm tra trước khi dùng thương mại (doc 02).
+
+Script đo của các doc nằm trong scratchpad của phiên làm việc. Chúng không nằm trong repo; nếu cần tái lập kết quả thì nên copy vào `scripts/review/`.

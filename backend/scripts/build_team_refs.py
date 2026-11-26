@@ -35,6 +35,7 @@ import numpy as np
 # Allow running from the backend/ directory: python scripts/build_team_refs.py
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from app.config import APP_DATA_DIR, resolve_weights                     # noqa: E402
 from app.models_zoo.registry import resolve_device                      # noqa: E402
 from app.pipeline.teamid.classifier import OTHER, TARGET, learn_weights  # noqa: E402
 from app.pipeline.teamid.features import color_feature, encode_crops_masked, siglip_available  # noqa: E402
@@ -56,7 +57,7 @@ def collect_from_video(video: Path, n_frames: int, person_model: str,
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     idxs = np.linspace(0, max(0, total - 1), n_frames).astype(int)
 
-    model = YOLO(person_model)
+    model = YOLO(resolve_weights(person_model))
     crops, regions, masks = [], [], []
     for fi in idxs:
         cap.set(cv2.CAP_PROP_POS_FRAMES, int(fi))
@@ -146,7 +147,7 @@ def main() -> None:
     src.add_argument("--video", type=Path, help="clip to auto-cluster")
     src.add_argument("--target-dir", type=Path, help="folder of target-team crops")
     ap.add_argument("--other-dir", type=Path, help="folder of opponent/referee crops (with --target-dir)")
-    ap.add_argument("--out", type=Path, default=BACKEND_DIR / "data" / "team_refs.pkl")
+    ap.add_argument("--out", type=Path, default=APP_DATA_DIR / "team_refs.pkl")
     ap.add_argument("--frames", type=int, default=40, help="frames sampled from --video")
     ap.add_argument("--clusters", type=int, default=3, help="KMeans clusters (2 teams + officials)")
     ap.add_argument("--pick", type=int, help="target cluster id (skip the interactive prompt)")

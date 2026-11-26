@@ -26,6 +26,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+from _paths import DATASET_DIR  # noqa: E402
 
 # Preserve the EXACT 17-brand order of the existing trained pipeline.
 BRAND_ORDER = [
@@ -201,7 +202,7 @@ def main(args):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--coco_dir", default=r"C:\Users\xmai\roboflow\train")
-    p.add_argument("--out_dir", default="data")
+    p.add_argument("--out_dir", default=str(DATASET_DIR))
     p.add_argument("--val_frac", type=float, default=0.18)
     p.add_argument("--seed", type=int, default=None,
                    help="fix split seed; default searches 300 seeds for balance")

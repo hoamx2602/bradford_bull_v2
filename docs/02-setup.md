@@ -7,7 +7,7 @@ Hai môi trường đã được test: **macOS Apple Silicon (M4, MPS)** và
 
 - Python 3.11+ (khuyến nghị conda env — trên Mac đang dùng env `bradford_bulls_logo`)
 - Node 18+ (frontend)
-- Weights logo model tại `logo_detection/runs/*/weights/best.pt`
+- Weights logo model tại `bradford_bulls_data/models/logo_detection_runs/*/weights/best.pt`
 
 > ⚠️ **ultralytics phải đúng 8.3.40** — bản 8.4.x load `best.pt` này
 > không detect được gì. Đã pin trong `backend/pyproject.toml`, đừng nâng cấp tay.
@@ -62,7 +62,7 @@ cảnh báo "MPS known Pose bug" — vô hại, body zones vẫn ra đúng.
 python scripts/make_kit_anchors.py
 ```
 
-Cắt áo từ `KIT/Home Kit.jpg` + `KIT/Away Kit.jpg` → `data/kit_anchors/{home,away}/`.
+Cắt áo từ `registry/super_league/clubs/bradford_bulls/kits/home.jpg` + `registry/super_league/clubs/bradford_bulls/kits/away.jpg` → `bradford_bulls_data/backend/kit_anchors/{home,away}/`.
 Bước team-identify sẽ chọn đúng cluster Bradford theo ảnh kit thật.
 Chỉ chạy lại khi đổi thiết kế kit.
 
@@ -76,7 +76,7 @@ uvicorn app.main:create_app --factory --reload --port 8000
 ## Chạy frontend
 
 ```bash
-cd logo-analytics
+cd dashboard
 npm install
 npm run dev          # http://localhost:3000
 ```

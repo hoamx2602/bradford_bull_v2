@@ -15,13 +15,13 @@ services:
       - DEVICE=auto
       - SAMPLE_FPS=2.0
       - IMGSZ=1280
+      - LOGOLENS_DATA_DIR=/data
       # - DB_URL=postgresql+psycopg://logo:logo@postgres:5432/logo
       # - STORAGE_BACKEND=s3
       # - QUEUE_BACKEND=celery
     volumes:
-      # Mount the trained weights and a persistent data dir.
-      - ../logo_detection/runs:/logo_detection/runs:ro
-      - ./data:/app/data
+      # Data root (weights, runs, DB, uploads) lives outside the repo; see app/config.py.
+      - ${LOGOLENS_DATA_DIR:-../../bradford_bulls_data}:/data
     # The default CMD already runs uvicorn; the in-process worker runs inside it.
 
   # ── Full-stack services (commented until needed) ─────────────────────────
@@ -29,7 +29,7 @@ services:
   #   build: .
   #   command: celery -A app.jobs.celery_app worker --concurrency=2
   #   environment: [ *same as api* ]
-  #   volumes: [ ../logo_detection/runs:/logo_detection/runs:ro, ./data:/app/data ]
+  #   volumes: [ "${LOGOLENS_DATA_DIR:-../../bradford_bulls_data}:/data" ]
   #   depends_on: [redis, postgres]
   #
   # postgres:

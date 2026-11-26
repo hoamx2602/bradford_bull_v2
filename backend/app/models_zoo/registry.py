@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from functools import lru_cache
 
-from app.config import get_settings
+from app.config import get_settings, resolve_weights
 
 log = logging.getLogger("app.models")
 
@@ -130,7 +130,7 @@ def get_pose_model():
 
     settings = get_settings()
     log.info("loading pose model: %s", settings.pose_model)
-    return YOLO(settings.pose_model)
+    return YOLO(resolve_weights(settings.pose_model))
 
 
 @lru_cache
@@ -140,7 +140,7 @@ def get_person_model():
 
     settings = get_settings()
     log.info("loading person model: %s", settings.team_person_model)
-    return YOLO(settings.team_person_model)
+    return YOLO(resolve_weights(settings.team_person_model))
 
 
 @lru_cache
@@ -151,7 +151,7 @@ def get_seg_model():
 
     settings = get_settings()
     log.info("loading seg model: %s", settings.bodyseg_seg_model)
-    return YOLO(settings.bodyseg_seg_model)
+    return YOLO(resolve_weights(settings.bodyseg_seg_model))
 
 
 @lru_cache

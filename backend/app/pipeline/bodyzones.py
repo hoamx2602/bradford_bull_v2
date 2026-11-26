@@ -33,7 +33,7 @@ L_ANK, R_ANK = 15, 16
 KP_CONF = 0.3  # ignore keypoints below this confidence
 
 # Canonical 18 kit slots — id -> display name. Order/ids match lib/mock-data.ts.
-# Away-kit reference (KIT/Away Kit.jpg): chest-center = Floor Tonic (main),
+# Away-kit reference (registry/super_league/clubs/bradford_bulls/kits/away.jpg): chest-center = Floor Tonic (main),
 # back-top = MCP/Fairway, back-center = ACS Group, shorts-back = KLG,
 # shorts-leg-l/r = Paints & Lacquers / AON, shorts-front-l = Cedar Court,
 # sock = EM Workwear, shoulders = MNA Cladding / MNA Support Services.

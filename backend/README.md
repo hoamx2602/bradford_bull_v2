@@ -1,11 +1,28 @@
 # Logo Analytics Backend
 
 Production pipeline that turns an uploaded broadcast video into sponsor-exposure
-analytics for the `logo-analytics` dashboard: **logo detection → tracking →
+analytics for the `dashboard/` (Next.js): **logo detection → tracking →
 visibility scoring → exposure aggregation → body-zone attribution → EMV pricing**.
 
-Implements the algorithms in `../LOGOS_Exposure_Pricing_Algorithm.md` and the
-architecture in `../Production-System-Design.MD`.
+Pricing (EMV) is documented in `../docs/05-exposure-emv.md`.
+
+## Data root (outside git)
+
+Weights, training runs, the SQLite DB, uploads and match videos are **not** in
+the repo. They live in one data root, default `../../bradford_bulls_data`
+(sibling of the repo), override with `LOGOLENS_DATA_DIR`:
+
+```
+bradford_bulls_data/
+  backend/        app.db, uploads/, output/, kit_anchors/, team_refs.pkl, auto_refs/
+  models/runs/    rfdetr_matchsplit_r896/ (production), yolo26/, ...
+  models/logo_detection_runs/   legacy YOLO26 runs
+  models/weights/ yolo11*.pt (pose / seg / person)
+  match_input/  match_reports/  media/
+```
+
+Relative paths in `.env` (e.g. `RFDETR_MODEL_PATH=runs/rfdetr_matchsplit_r896/checkpoint_best_ema.pth`)
+are resolved against cwd, repo, `backend/`, the data root and `models/`.
 
 ## Pipeline
 
@@ -18,9 +35,10 @@ upload ─▶ ingest ─▶ sample frames (2fps) ─▶ YOLO26 logo detect + Byt
               └──────────────────────▶ AnalysisResult (JSON) ◀──────────────┘
 ```
 
-Stage code lives in `app/pipeline/`. **Logo detection uses your fine-tuned
-YOLO26m** at `../logo_detection/runs/logo_yolo26m/weights/best.pt` (auto-discovered;
-retrain at a different size and it's picked up automatically).
+Stage code lives in `app/pipeline/`. Logo detection uses the pinned RF-DETR
+checkpoint `models/runs/rfdetr_matchsplit_r896` (set `LOGO_BACKEND=rfdetr`) or the
+legacy YOLO26m `models/logo_detection_runs/logo_yolo26m/weights/best.pt`.
+No checkpoint is auto-picked by modification time.
 
 Body-zone attribution uses a **separate** stock **YOLO11-pose** model for human
 keypoints — the logo model is detect-only and can't produce a skeleton, and
@@ -42,14 +60,14 @@ Stage 3 is pluggable via `LOGO_BACKEND`:
 
 - `yolo` (default) — fine-tuned YOLO26m `best.pt` via ultralytics ByteTrack.
 - `rfdetr` — fine-tuned RF-DETR `checkpoint_best_ema.pth` (from
-  `logo_detection/train_colab_rfdetr.ipynb`) via the `rfdetr` package, with
+  `training/train_colab_rfdetr.ipynb`) via the `rfdetr` package, with
   `supervision.ByteTrack` for track persistence.
 
 Switch by adding to `.env`:
 
 ```env
 LOGO_BACKEND=rfdetr
-RFDETR_MODEL_PATH=/path/to/checkpoint_best_ema.pth   # optional; auto-detects newest *.pth under logo_detection/runs
+RFDETR_MODEL_PATH=/path/to/checkpoint_best_ema.pth   # optional; default = models/runs/rfdetr_matchsplit_r896
 RFDETR_VARIANT=large                                 # must match how it was trained: nano|small|medium|base|large|2xlarge
 ```
 
@@ -88,7 +106,7 @@ pip install "ultralytics==8.3.40" fastapi "uvicorn[standard]" python-multipart \
 ```
 
 API docs at http://localhost:8000/docs. Then run the frontend with
-`NEXT_PUBLIC_API_URL=http://localhost:8000` (see `../logo-analytics`).
+`NEXT_PUBLIC_API_URL=http://localhost:8000` (see `../dashboard`).
 
 ### Docker
 
@@ -166,8 +184,8 @@ python -c "import torch; print(torch.cuda.get_device_name(0))"
 python scripts/make_kit_anchors.py
 ```
 
-Slices the official kit sheets (`KIT/Home Kit.jpg`, `KIT/Away Kit.jpg`) into
-jersey crops under `data/kit_anchors/{home,away}/`. With anchors present the
+Slices the official kit sheets (`registry/super_league/clubs/bradford_bulls/kits/{home,away}.jpg`)
+into jersey crops under `<DATA_ROOT>/backend/kit_anchors/{home,away}/`. With anchors present the
 per-upload bootstrap picks the target cluster by similarity to the REAL kit
 instead of the luminance heuristic — no manual confirmation step anywhere.
 Re-run only when the kit design changes.
@@ -178,14 +196,14 @@ Re-run only when the kit design changes.
 :: Auto-cluster a short clip (~30-60s with both teams + referee visible):
 python scripts\build_team_refs.py --video path\to\clip.mp4 --device 0
 
-:: Collages are written to data\team_refs_review\cluster_*.jpg — open them,
+:: Collages are written to <DATA_ROOT>\backend\team_refs_review\cluster_*.jpg — open them,
 :: then enter the Bradford cluster id at the prompt (or re-run with --pick N).
-:: Output: data\team_refs.pkl
+:: Output: <DATA_ROOT>\backend\team_refs.pkl
 ```
 
 Build one refs file per kit and switch per match:
-`python scripts\build_team_refs.py --video away_clip.mp4 --out data\team_refs_away.pkl`
-then set `TEAM_REFS_PATH=data/team_refs_away.pkl`.
+`python scripts\build_team_refs.py --video away_clip.mp4 --out <DATA_ROOT>\backend\team_refs_away.pkl`
+then set `TEAM_REFS_PATH=backend/team_refs_away.pkl`.
 
 ### macOS — Apple Silicon (M-series) preset
 
@@ -211,7 +229,7 @@ the stage runs colour-only automatically.
 ```ini
 DEVICE=0
 TEAM_FILTER_ENABLED=true
-# TEAM_REFS_PATH=data/team_refs_away.pkl   # default: data/team_refs.pkl
+# TEAM_REFS_PATH=backend/team_refs_away.pkl   # default: <DATA_ROOT>/backend/team_refs.pkl
 ```
 
 Knobs (see `app/config.py`): `TEAM_PERSON_MODEL` (yolo11m.pt; bump to

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Generate kit-anchor crops from the official kit sheets — zero manual work.
 
-Slices the front/back jersey torso out of KIT/Home Kit.jpg and KIT/Away
-Kit.jpg (both use the same Fourex layout) and writes them to
-data/kit_anchors/<kit>/. The team-filter bootstrap then picks the target
+Slices the front/back jersey torso out of
+registry/super_league/clubs/bradford_bulls/kits/{home,away}.jpg (both use the
+same Fourex layout) and writes them to <DATA_ROOT>/backend/kit_anchors/<kit>/. The team-filter bootstrap then picks the target
 cluster by similarity to these official-kit crops instead of the luminance
 heuristic — anchored to ground truth, still fully automatic.
 
@@ -21,11 +21,12 @@ from pathlib import Path
 import cv2
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-REPO_ROOT = BACKEND_DIR.parent
+sys.path.insert(0, str(BACKEND_DIR))
+from app.config import APP_DATA_DIR, BRADFORD_CLUB_DIR  # noqa: E402
 
 KIT_IMAGES = {
-    "away": REPO_ROOT / "KIT" / "Away Kit.jpg",
-    "home": REPO_ROOT / "KIT" / "Home Kit.jpg",
+    "away": BRADFORD_CLUB_DIR / "kits" / "away.jpg",
+    "home": BRADFORD_CLUB_DIR / "kits" / "home.jpg",
 }
 
 # Jersey torso regions as fractions of the kit-sheet image (same Fourex
@@ -58,7 +59,7 @@ def make_anchors(kit: str, out_root: Path) -> list[Path]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--kit", choices=["home", "away"], help="default: both")
-    ap.add_argument("--out", type=Path, default=BACKEND_DIR / "data" / "kit_anchors")
+    ap.add_argument("--out", type=Path, default=APP_DATA_DIR / "kit_anchors")
     args = ap.parse_args()
 
     kits = [args.kit] if args.kit else list(KIT_IMAGES)

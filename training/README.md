@@ -1,15 +1,24 @@
-# logo_detection
+# training
 
-Train a **yolo26** detector for the Bradford sponsor logos, from the Roboflow
-COCO export in `../logo-dataset/`.
+Train the sponsor-logo detector (YOLO26 here; RF-DETR via
+`train_colab_rfdetr.ipynb`), plus dataset tools (`merge_home_away.py`,
+`resplit_data.py`).
+
+Datasets and runs are **not** in git. All paths come from `_paths.py`:
+
+| What | Default location (`LOGOLENS_DATA_DIR` overrides the root) |
+|---|---|
+| Roboflow COCO export | `bradford_bulls_data/datasets/logo-dataset/` |
+| YOLO dataset (`data.yaml`) | `bradford_bulls_data/datasets/logo_detection/` |
+| Training runs | `bradford_bulls_data/models/logo_detection_runs/<name>/` |
 
 ## Pipeline
 
 ```
 conda activate bradford_bulls          # has ultralytics + ffmpeg + cv2
-cd logo_detection
+cd training
 
-python prepare_data.py                 # COCO -> YOLO, clip-aware split -> data/
+python prepare_data.py                 # COCO -> YOLO, clip-aware split -> <DATA_ROOT>/datasets/logo_detection
 python train.py                        # yolo26m @ imgsz 1280
 ```
 
@@ -17,8 +26,9 @@ On Windows you can use `train.bat ...` instead of `python train.py ...`.
 
 ## prepare_data.py
 
-Converts `../logo-dataset/train/_annotations.coco.json` (COCO) into YOLO format
-under `data/{train,val}/{images,labels}` and writes `data/data.yaml`.
+Converts `<DATA_ROOT>/datasets/logo-dataset/train/_annotations.coco.json` (COCO)
+into YOLO format under `<DATA_ROOT>/datasets/logo_detection/{train,val}/{images,labels}`
+and writes its `data.yaml`.
 
 - **Clip-aware split**: whole clips go to train or val (never split a clip), so
   near-duplicate frames don't leak across the split and inflate val mAP.
@@ -31,7 +41,7 @@ under `data/{train,val}/{images,labels}` and writes `data/data.yaml`.
 ## train.py
 
 yolo26m @ imgsz 1280 with small-object/small-dataset friendly settings
-(cos_lr, close_mosaic, no vertical flip). Outputs to `runs/<name>/weights/best.pt`.
+(cos_lr, close_mosaic, no vertical flip). Outputs to `<DATA_ROOT>/models/logo_detection_runs/<name>/weights/best.pt`.
 
 ## Caveats for this dataset (281 imgs / 1099 boxes / 17 classes)
 

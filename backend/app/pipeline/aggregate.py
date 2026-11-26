@@ -1,6 +1,6 @@
 """Assemble the final AnalysisResult document (camelCase, ready for the frontend).
 
-Shape matches logo-analytics/lib/types.ts AnalysisResult, plus a `bodyZones`
+Shape matches dashboard/lib/types.ts AnalysisResult, plus a `bodyZones`
 field (added to the frontend types) and a few diagnostic extras the UI ignores.
 """
 from __future__ import annotations

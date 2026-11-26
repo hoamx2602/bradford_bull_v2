@@ -66,11 +66,11 @@ def test_yolo_adapter_initializes_model_and_resets_state(monkeypatch):
 def test_kit_anchor_is_not_cropped_as_a_full_body(monkeypatch, tmp_path):
     import cv2
     from app.pipeline.teamid import bootstrap
-    folder = tmp_path / 'data' / 'kit_anchors' / 'home'
+    folder = tmp_path / 'kit_anchors' / 'home'
     folder.mkdir(parents=True)
     cv2.imwrite(str(folder / 'front.jpg'), np.full((100, 60, 3), 240, dtype=np.uint8))
     seen = []
-    monkeypatch.setattr(bootstrap, 'BACKEND_DIR', tmp_path)
+    monkeypatch.setattr(bootstrap, 'APP_DATA_DIR', tmp_path)
     def encode(regions, masks, device):
         seen.extend(r.shape for r in regions)
         return None

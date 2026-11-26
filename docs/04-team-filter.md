@@ -7,7 +7,7 @@ tài). Model logo chỉ được train trên kit Bradford nhưng vẫn match nh�
 logo giống nhau ở nơi khác → EMV bị thổi phồng. Khách hàng mua slot trên áo
 Bradford thì chỉ được đếm đúng những lần logo nằm trên cầu thủ Bradford.
 
-## Thiết kế (port từ prototype `team_detection/`, production hóa)
+## Thiết kế (port từ prototype `bradford_bulls_research/archive/team_detection/`, production hóa)
 
 Cùng họ kỹ thuật với top SoccerNet GSR Challenge (color/embedding clustering +
 tracklet voting) — **không train model riêng**, vì kit đối thủ đổi mỗi trận;
@@ -39,7 +39,7 @@ Code: `backend/app/pipeline/teamid/` — `jersey.py`, `features.py`,
 | 2 | **Auto-bootstrap + kit anchors** — cluster cầu thủ trong 32 frame đầu của chính video, chọn cluster giống ảnh kit chính thức nhất | `scripts/make_kit_anchors.py` một lần |
 | 3 | **Auto-bootstrap + luminance** — kit away (đen) → cluster tối nhất | Zero |
 
-Nấc 2 là mặc định thực tế: anchors được cắt tự động từ `KIT/*.jpg`.
+Nấc 2 là mặc định thực tế: anchors được cắt tự động từ `registry/super_league/clubs/bradford_bulls/kits/*.jpg`.
 Mỗi lần bootstrap, refs debug lưu tại `data/auto_refs/<video>-<kit>.pkl`.
 
 ## Chính sách giữ/bỏ (an toàn cho doanh thu)
@@ -73,7 +73,7 @@ Mỗi lần bootstrap, refs debug lưu tại `data/auto_refs/<video>-<kit>.pkl`.
   **Gần 0% hoặc >90% bất thường** → nghi bootstrap chọn nhầm cluster.
 - Mở `data/auto_refs/<video>-<kit>.pkl` xem `meta.bootstrap` (anchors/luminance)
   và log `team bootstrap: N crops, k=3, target=cluster i (...)`.
-- Khắc phục: đảm bảo `data/kit_anchors/<kit>/` tồn tại, hoặc build refs tay
+- Khắc phục: đảm bảo `bradford_bulls_data/backend/kit_anchors/<kit>/` tồn tại, hoặc build refs tay
   bằng CLI rồi đặt `TEAM_REFS_PATH`.
 
 ## Kết quả test thực tế (clip Bradford vs Hull FC, M4/MPS)

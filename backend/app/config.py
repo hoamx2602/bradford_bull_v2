@@ -6,6 +6,7 @@ changing env vars (DB_URL, STORAGE_BACKEND, QUEUE_BACKEND) — not editing logic
 """
 from __future__ import annotations
 
+import os
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -17,43 +18,64 @@ from pydantic import Field
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = BACKEND_DIR.parent
 
+# Everything that is data rather than source (weights, runs, DB, uploads, match
+# videos, reports) lives OUTSIDE the git repo, in one data root. Default is the
+# sibling folder `bradford_bulls_data/`; override with LOGOLENS_DATA_DIR.
+#   <DATA_ROOT>/backend/          app.db, uploads/, output/, kit_anchors/, team_refs.pkl
+#   <DATA_ROOT>/models/runs/      RF-DETR / YOLO training runs (checkpoints)
+#   <DATA_ROOT>/models/logo_detection_runs/   older YOLO26 runs
+#   <DATA_ROOT>/models/weights/   stock ultralytics weights (yolo11*.pt)
+#   <DATA_ROOT>/match_input/, match_reports/  full-match CLI in/out
+DATA_ROOT = Path(
+    os.environ.get("LOGOLENS_DATA_DIR") or (REPO_ROOT.parent / "bradford_bulls_data")
+).expanduser()
+APP_DATA_DIR = DATA_ROOT / "backend"
+MODELS_DIR = DATA_ROOT / "models"
+WEIGHTS_DIR = MODELS_DIR / "weights"
+# Club / league configuration (kits, sponsor logos) — tracked in git.
+REGISTRY_DIR = REPO_ROOT / "registry"
+BRADFORD_CLUB_DIR = REGISTRY_DIR / "super_league" / "clubs" / "bradford_bulls"
+
+# Pinned production logo checkpoint (validated; never auto-pick "newest").
+DEFAULT_RFDETR_CHECKPOINT = MODELS_DIR / "runs" / "rfdetr_matchsplit_r896" / "checkpoint_best_ema.pth"
+DEFAULT_YOLO_CHECKPOINT = MODELS_DIR / "logo_detection_runs" / "logo_yolo26m" / "weights" / "best.pt"
+
 
 def _default_logo_model() -> str:
-    """Resolve the newest fine-tuned logo weights under logo_detection/runs/*.
-
-    The user retrains the same model at different sizes, so we pick the latest
-    `best.pt` rather than pinning one run. Overridable via MODEL_PATH.
-    """
-    runs = REPO_ROOT / "logo_detection" / "runs"
-    candidates = sorted(runs.glob("*/weights/best.pt"), key=lambda p: p.stat().st_mtime)
-    if candidates:
-        return str(candidates[-1])
-    return str(runs / "logo_yolo26m" / "weights" / "best.pt")
+    """Legacy YOLO26 logo weights; overridable via MODEL_PATH."""
+    return str(DEFAULT_YOLO_CHECKPOINT)
 
 
 def _default_rfdetr_model() -> str:
-    """RF-DETR checkpoint (.pth). Picks the newest checkpoint_best_ema.pth under
-    logo_detection/runs/*; overridable via RFDETR_MODEL_PATH."""
-    runs = REPO_ROOT / "logo_detection" / "runs"
-    cands = sorted(runs.glob("*/weights/checkpoint_best*.pth"), key=lambda p: p.stat().st_mtime)
-    if cands:
-        return str(cands[-1])
-    return str(runs / "rfdetr_large" / "weights" / "checkpoint_best_ema.pth")
+    """Pinned RF-DETR checkpoint; overridable via RFDETR_MODEL_PATH."""
+    return str(DEFAULT_RFDETR_CHECKPOINT)
 
 
 def resolve_repo_path(p: str) -> str:
     """Resolve a possibly-relative path from .env so the same value works on
     every machine: absolute paths are kept; relative ones are tried against the
-    current dir, then the repo root, then backend/."""
+    current dir, the repo root, backend/, the data root and the models dir."""
     if not p:
         return p
     path = Path(p).expanduser()
     if path.is_absolute():
         return str(path)
-    for base in (Path.cwd(), REPO_ROOT, BACKEND_DIR):
+    for base in (Path.cwd(), REPO_ROOT, BACKEND_DIR, DATA_ROOT, MODELS_DIR):
         if (base / path).exists():
             return str((base / path).resolve())
     return str(path)
+
+
+def resolve_weights(name: str) -> str:
+    """Stock ultralytics weights: an existing path wins, then WEIGHTS_DIR/<name>;
+    otherwise the bare name is returned so ultralytics downloads it."""
+    if not name:
+        return name
+    found = resolve_repo_path(name)
+    if Path(found).exists():
+        return found
+    local = WEIGHTS_DIR / Path(name).name
+    return str(local) if local.exists() else name
 
 
 _RFDETR_CONFIG_TYPES = {
@@ -107,10 +129,10 @@ class Settings(BaseSettings):
 
     # ── Storage (swap STORAGE_BACKEND=s3 + add storage/s3.py later) ──────
     storage_backend: str = "local"
-    storage_dir: Path = BACKEND_DIR / "data" / "uploads"
+    storage_dir: Path = APP_DATA_DIR / "uploads"
 
     # ── Database (swap DB_URL -> postgresql+psycopg://... later) ─────────
-    db_url: str = f"sqlite:///{(BACKEND_DIR / 'data' / 'app.db').as_posix()}"
+    db_url: str = f"sqlite:///{(APP_DATA_DIR / 'app.db').as_posix()}"
 
     # ── Queue (swap QUEUE_BACKEND=celery + add jobs/celery_app.py later) ─
     queue_backend: str = "inprocess"
@@ -256,13 +278,13 @@ class Settings(BaseSettings):
     prime_time_enabled: bool = False  # off by default; needs reliable match clock
 
     def resolved_model_path(self) -> str:
-        return self.model_path or _default_logo_model()
+        return resolve_repo_path(self.model_path) or _default_logo_model()
 
     def resolved_rfdetr_model_path(self) -> str:
         return resolve_repo_path(self.rfdetr_model_path) or _default_rfdetr_model()
 
     def resolved_team_refs(self) -> str:
-        return self.team_refs_path or str(BACKEND_DIR / "data" / "team_refs.pkl")
+        return resolve_repo_path(self.team_refs_path) or str(APP_DATA_DIR / "team_refs.pkl")
 
     @property
     def cors_list(self) -> list[str]:

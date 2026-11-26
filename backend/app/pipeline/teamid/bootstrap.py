@@ -25,7 +25,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from app.config import BACKEND_DIR, get_settings
+from app.config import APP_DATA_DIR, get_settings
 from app.models_zoo import registry
 from app.pipeline.teamid.classifier import OTHER, TARGET, learn_weights
 from app.pipeline.teamid.features import N_L, color_feature, color_sim, encode_crops_masked
@@ -146,7 +146,7 @@ def _collect_crops(video_path: Path, n_frames: int, device: str):
 
 def _anchor_features(kit: str, device: str):
     """Features of user-provided anchor crops, or (None, None) if none exist."""
-    anchor_dir = BACKEND_DIR / "data" / "kit_anchors" / kit
+    anchor_dir = APP_DATA_DIR / "kit_anchors" / kit
     if not anchor_dir.is_dir():
         return None, None
     regions, masks = [], []
@@ -294,7 +294,7 @@ def build_refs_from_video(video_path: Path, kit: str) -> dict | None:
 
     # Debug copy for inspection / reuse.
     try:
-        dbg = BACKEND_DIR / "data" / "auto_refs"
+        dbg = APP_DATA_DIR / "auto_refs"
         dbg.mkdir(parents=True, exist_ok=True)
         with (dbg / f"{video_path.stem}-{kit}.pkl").open("wb") as f:
             pickle.dump(refs, f)

@@ -14,11 +14,12 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.config import APP_DATA_DIR
 from app.pipeline.pricing import REFERENCE_SPOT_SECONDS, emv_for_logo
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-DEFAULT_DB = BACKEND_DIR / "data" / "app.db"
+DEFAULT_DB = APP_DATA_DIR / "app.db"
 
 
 def _reprice(result: dict) -> tuple[dict, float, float]:

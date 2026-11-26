@@ -34,8 +34,8 @@ import uuid
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-REPO_ROOT = BACKEND_DIR.parent
 sys.path.insert(0, str(BACKEND_DIR))
+from app.config import APP_DATA_DIR, DATA_ROOT  # noqa: E402
 
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv", ".m4v", ".ts", ".webm"}
 
@@ -45,11 +45,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="Full-match logo analytics -> per-location Excel report",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument("--input-dir", type=Path, default=REPO_ROOT / "match_input",
+    p.add_argument("--input-dir", type=Path, default=DATA_ROOT / "match_input",
                    help="folder of match videos to process")
     p.add_argument("--video", type=Path, action="append", default=None,
                    help="process this file only (repeatable; overrides --input-dir)")
-    p.add_argument("--out-dir", type=Path, default=REPO_ROOT / "match_reports",
+    p.add_argument("--out-dir", type=Path, default=DATA_ROOT / "match_reports",
                    help="where the .xlsx reports are written")
     p.add_argument("--kit", choices=("home", "away"), default="home",
                    help="Bradford's kit in these videos (home=white/Top Notch, "
@@ -144,7 +144,7 @@ def team_refs_for(video: Path, kit: str, explicit: Path | None):
     """Refs pickle path for this (video, kit), bootstrapping + caching if needed."""
     if explicit is not None:
         return explicit
-    cache_dir = BACKEND_DIR / "data" / "auto_refs"
+    cache_dir = APP_DATA_DIR / "auto_refs"
     cache_dir.mkdir(parents=True, exist_ok=True)
     cached = cache_dir / f"{video.stem}-{kit}.pkl"
     if cached.exists():

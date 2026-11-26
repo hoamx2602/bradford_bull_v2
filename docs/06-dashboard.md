@@ -1,6 +1,6 @@
 # 6. Dashboard — hướng dẫn sử dụng
 
-Frontend Next.js tại `logo-analytics/`, chạy `npm run dev` → http://localhost:3000.
+Frontend Next.js tại `dashboard/`, chạy `npm run dev` → http://localhost:3000.
 Nav: **Dashboard** (tổng hợp) · **New Analysis** (upload). Không có backend →
 tự hiển thị mock data (gắn nhãn "demo data").
 

@@ -37,21 +37,27 @@ Hệ thống nhận video broadcast → tự động:
 
 - **Backend**: `backend/` — FastAPI + pipeline. Mọi infra (DB/storage/queue) nằm
   sau interface, đổi production stack chỉ bằng env var.
-- **Frontend**: `logo-analytics/` — Next.js dashboard 5 tab, chart SVG tự viết
+- **Frontend**: `dashboard/` — Next.js dashboard 5 tab, chart SVG tự viết
   (không dependency chart lib).
-- **Model logo**: `logo_detection/runs/*/weights/best.pt` — tự pick bản mới nhất.
+- **Model logo**: `bradford_bulls_data/models/logo_detection_runs/*/weights/best.pt` — legacy YOLO. Production dùng RF-DETR ghim cố định `bradford_bulls_data/models/runs/rfdetr_matchsplit_r896` (không tự chọn theo mtime).
 
 ## Cấu trúc repo (các thư mục chính)
 
 | Thư mục | Vai trò |
 |---|---|
 | `backend/` | API + pipeline xử lý (production code) |
-| `logo-analytics/` | Frontend dashboard Next.js |
-| `logo_detection/` | Training model logo (dataset, runs, weights) |
-| `team_detection/` | Prototype nghiên cứu team classification (đã port vào `backend/app/pipeline/teamid/`) |
-| `KIT/` | Ảnh kit chính thức Home/Away — nguồn sinh kit anchors |
-| `docs/` | Tài liệu này |
-| `videos/`, `short-clips/` | Video test |
+| `dashboard/` | Frontend dashboard Next.js |
+| `training/` | Script chuẩn bị dataset + train model logo (dataset và runs nằm ở data root) |
+| `registry/` | Cấu hình CLB/giải: `super_league/clubs/bradford_bulls/{kits,logos}` (nguồn sinh kit anchors) |
+| `docs/` | Tài liệu này; `docs/design/` = review pipeline + thiết kế generic platform |
+
+Ngoài git (thư mục anh em của repo):
+
+| Thư mục | Vai trò |
+|---|---|
+| `../bradford_bulls_data/` | Data root (`LOGOLENS_DATA_DIR`): `backend/` (DB, uploads, anchors), `models/` (runs, weights), `media/` (video test), `match_input/`, `match_reports/` |
+| `../bradford_bulls_deliverables/` | Git riêng (local): video Remotion, artifacts báo cáo khách hàng, deck, script demo/showcase |
+| `../bradford_bulls_research/` | Git riêng (local): luận văn, paper, ghi chú nghiên cứu, literatures (PDF, không track), prototype cũ (`archive/`) |
 
 ## Luồng người dùng
 
