@@ -1,0 +1,9 @@
+# Lint config for backend/ and training/. The pre-commit hook (R5) runs ruff on
+# staged .py files. Start strict-but-small (real bugs + unused names) and widen
+# the rule set deliberately, fixing the codebase in the same commit.
+target-version = "py311"
+line-length = 120
+extend-exclude = ["*.ipynb"]
+
+[lint]
+select = ["E9", "F"]   # syntax errors, undefined/unused names, redefinitions

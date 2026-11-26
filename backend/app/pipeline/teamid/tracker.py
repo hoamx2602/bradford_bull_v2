@@ -26,7 +26,7 @@ import cv2
 from app.config import get_settings
 from app.models_zoo import registry
 from app.pipeline.datatypes import Detection
-from app.pipeline.teamid.classifier import OTHER, TARGET, UNKNOWN, TeamClassifier, VoteTracker
+from app.pipeline.teamid.classifier import TARGET, UNKNOWN, TeamClassifier, VoteTracker
 from app.pipeline.teamid.features import color_feature, encode_crops_masked
 from app.pipeline.teamid.jersey import (
     box_trustworthy, boxes_contested, get_jersey_region, jersey_quality,

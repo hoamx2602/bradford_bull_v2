@@ -10,7 +10,7 @@ Thiết kế generic platform + kế hoạch: [`docs/design/`](docs/design/00-in
 ## Cấu trúc
 
 ```
-bradford_bulls_v2_copy_v3/      ← repo này (chỉ source)
+bradford_bulls/                 ← repo này (chỉ source)
 ├── backend/      FastAPI + pipeline (app/), tests/, scripts/ vận hành
 ├── dashboard/    Frontend Next.js
 ├── training/     Chuẩn bị dataset + train model logo
@@ -25,6 +25,19 @@ Thư mục anh em (ngoài repo):
 
 Data root mặc định là `../bradford_bulls_data`. Đổi bằng biến môi trường
 `LOGOLENS_DATA_DIR`. Bố cục chi tiết: [`backend/README.md`](backend/README.md#data-root-outside-git).
+
+## Quy tắc & thiết lập (bắt buộc, một lần mỗi clone)
+
+```bash
+sh tools/setup_workspace.sh     # bật git hook dùng chung cho cả 3 repo + link CLAUDE.md/skill ra workspace
+```
+
+Quy tắc code, git và vị trí file nằm trong [`CLAUDE.md`](CLAUDE.md). Hook
+(`tools/repo_guard.py`) tự làm những việc sau:
+- gỡ file > 5 MB hoặc file data khỏi commit và thêm vào `.gitignore`;
+- chặn secret, conflict marker, lỗi ruff và commit message sai chuẩn.
+
+Rà soát toàn workspace: `python3 tools/repo_guard.py audit --workspace`, hoặc dùng skill `/repo-hygiene`.
 
 ## Chạy nhanh
 

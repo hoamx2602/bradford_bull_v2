@@ -1,0 +1,2 @@
+# Paths (glob) allowed to bypass repo-guard R1/R2 (size / data-file checks).
+# Keep this list tiny and justify every line.

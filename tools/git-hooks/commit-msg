@@ -1,0 +1,5 @@
+#!/bin/sh
+# Rule R6 (Conventional Commits). See tools/repo_guard.py.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PY="$(command -v python3 || command -v python)" || exit 0
+exec "$PY" "$HERE/../repo_guard.py" commit-msg "$1"

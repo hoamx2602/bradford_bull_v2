@@ -16,7 +16,6 @@ image position, not anatomy, so it's robust to which way the player faces.
 """
 from __future__ import annotations
 
-import math
 
 from app.pipeline.datatypes import Detection, PersonPose
 

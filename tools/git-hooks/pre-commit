@@ -1,0 +1,6 @@
+#!/bin/sh
+# Shared by all workspace repos via core.hooksPath (tools/setup_workspace.sh).
+# Rules R1-R5: see tools/repo_guard.py and CLAUDE.md §2. Never bypass with --no-verify.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PY="$(command -v python3 || command -v python)" || { echo "repo-guard: không thấy python, bỏ qua kiểm tra" >&2; exit 0; }
+exec "$PY" "$HERE/../repo_guard.py" pre-commit
