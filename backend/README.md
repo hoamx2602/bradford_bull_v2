@@ -38,7 +38,7 @@ is retrained on 8.4.x. (Retraining on 8.4.x is also the prerequisite for using
 
 ## Logo detector backend — YOLO (.pt) or RF-DETR (.pth)
 
-Stage 3 is pluggable via `DETECTOR_BACKEND`:
+Stage 3 is pluggable via `LOGO_BACKEND`:
 
 - `yolo` (default) — fine-tuned YOLO26m `best.pt` via ultralytics ByteTrack.
 - `rfdetr` — fine-tuned RF-DETR `checkpoint_best_ema.pth` (from
@@ -48,7 +48,7 @@ Stage 3 is pluggable via `DETECTOR_BACKEND`:
 Switch by adding to `.env`:
 
 ```env
-DETECTOR_BACKEND=rfdetr
+LOGO_BACKEND=rfdetr
 RFDETR_MODEL_PATH=/path/to/checkpoint_best_ema.pth   # optional; auto-detects newest *.pth under logo_detection/runs
 RFDETR_VARIANT=large                                 # must match how it was trained: nano|small|medium|base|large|2xlarge
 ```

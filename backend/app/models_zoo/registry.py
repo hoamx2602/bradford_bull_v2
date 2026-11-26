@@ -42,7 +42,7 @@ def resolve_device(requested: str) -> str:
 def get_logo_backend():
     """Load the configured logo detector (YOLO .pt or RF-DETR .pth) once.
 
-    Backend chosen by DETECTOR_BACKEND; see app.models_zoo.detectors.
+    Backend chosen by LOGO_BACKEND; see app.models_zoo.detectors.
     """
     from app.models_zoo.detectors import load_logo_backend
 
