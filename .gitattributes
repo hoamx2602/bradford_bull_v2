@@ -1,0 +1,8 @@
+# Normalise line endings in git (the Windows machine wrote CRLF before).
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.glb binary
+*.npy binary
