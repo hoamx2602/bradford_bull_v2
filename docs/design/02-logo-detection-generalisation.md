@@ -541,7 +541,7 @@ Nhánh `feat/logo-detection-hygiene` (tách từ `feat/ingest-sampling-structure
 
 | Dải conf | n | Đúng | Sai rõ | Không chắc | Precision (khoảng) | Sai rõ, Wilson 95 % |
 |---|---|---|---|---|---|---|
-| [0.20, 0.35) | 60 | 36 | 5 (8 %) | 19 | 0,60–0,92 | [4; 18] % |
+| [0.20, 0.35) | 60 | 35 | 6 (10 %) | 19 | 0,58–0,90 | [5; 20] % |
 | [0.35, 0.50) | 30 | 23 | 3 (10 %) | 4 | 0,77–0,90 | [3; 26] % |
 
 - **Giới hạn của phép kiểm này:** một người gán; nhãn **không xét vị trí box** (không có IoU), khác cách chấm của tập test; detection 30 fps liền nhau tương quan nên n hiệu dụng nhỏ hơn 60/30; 33/60 mẫu dải thấp đến từ clip H. Hai dải **không phân biệt được** về thống kê, không phải "đã chứng minh bằng nhau". Đã kiểm 6 ảnh cắt: frame lấy bằng seek trùng frame PTS; box lệch khỏi chữ (vd. mid 18, 28, 29) là do model định vị, không phải do script.
@@ -549,7 +549,7 @@ Nhánh `feat/logo-detection-hygiene` (tách từ `feat/ingest-sampling-structure
 - **Ca đáng chú ý** (đầu vào cho 02b L1, L3):
   - Emblem giữa ngực dưới cổ áo được gọi `ellgren` (lo 50, 52, 53; mid 21). Lúc đầu gán là sai, sau review đổi thành **không chắc**: Ellgren có thể in đúng ở đó (doc 05 Z6). Cần club xác nhận trước khi coi là lỗi.
   - Top Notch trên scorebug St Helens còn lọt mask ở 30 fps (2/60); doc 01 E4 đo mask bắt ~95 %.
-  - Nhầm brand rõ: Top Notch trên logo Cedar Court (quần), ASC trên AON, MCP trên số áo, KLG trên sọc dọc và trên một emblem hình chim.
+  - Nhầm brand rõ: Top Notch trên logo Cedar Court (quần), ASC trên AON, ASC trên MCP (lo 42: lúc đầu đọc nhầm là đúng, sửa khi dựng báo cáo), MCP trên số áo, KLG trên sọc dọc và trên một emblem hình chim.
 
 ### 8.3 Chưa làm
 
