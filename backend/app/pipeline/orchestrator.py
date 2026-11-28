@@ -193,10 +193,11 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
         logos = exposure.aggregate_logos(live_dets, settings.sample_fps, cuts=cuts)
 
         # 4b. Per-detection "exposure facts" — the raw Tier-1 factor components
-        #     per (zone, brand). Persisted separately so the location breakdown's
+        #     per (brand, zone). Persisted separately so the location breakdown's
         #     AI-percentage can be recomputed under any subset of enabled factors
-        #     without re-running detection. Only zone-attributed (and team-kept,
-        #     since all_dets is already filtered) live detections are kept.
+        #     without re-running detection. Every team-kept live detection is kept:
+        #     locations go by brand (design/05 Z1); zone may be None when pose
+        #     found no body, and is only used to split a brand sold at 2+ places.
         facts = [
             {
                 "t": round(d.t, 3),
@@ -211,7 +212,6 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
                 "sharp": None if d.f_sharp is None else round(d.f_sharp, 1),
             }
             for d in live_dets
-            if d.body_zone is not None
         ]
 
         # 5. Pricing (Tier 3).

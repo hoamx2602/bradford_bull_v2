@@ -32,6 +32,7 @@ export default function LocationTable({ analysisId, enabled = true }: Props) {
   const [rows, setRows] = useState<LocationBreakdownRow[]>([])
   const [criteria, setCriteria] = useState<string[]>([])
   const [kit, setKit] = useState<string>('')
+  const [teamFiltered, setTeamFiltered] = useState<boolean>(true)
   const [adjustWeight, setAdjustWeight] = useState<number>(0.5)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -48,6 +49,7 @@ export default function LocationTable({ analysisId, enabled = true }: Props) {
       setRows(bd.rows)
       setCriteria(bd.enabledCriteria)
       setKit(bd.kit)
+      setTeamFiltered(bd.teamFiltered !== false)
       setAdjustWeight(bd.adjustWeight)
       setDraft(Object.fromEntries(
         bd.rows.map(r => [r.locationId, r.humanAiPercentage == null ? '' : String(r.humanAiPercentage)]),
@@ -115,7 +117,7 @@ export default function LocationTable({ analysisId, enabled = true }: Props) {
                   <td style={{ ...tdR }} className="num">{pct(r.humanPercentage)}</td>
                   <td style={{ ...tdR, color: 'var(--c-spark)', fontWeight: 600 }} className="num">{pct(r.aiPercentage)}</td>
                   <td style={{ ...tdR, color: 'var(--c-ink)', fontWeight: 600 }} className="num">{pct(r.aiAdjusted)}</td>
-                  <td style={{ ...tdR }} className="num" title={r.onScreenSeconds != null ? `${r.onScreenSeconds}s on screen` : (r.logo ? 'anchor never detected' : 'no logo mapped')}>{pct(r.visibility)}</td>
+                  <td style={{ ...tdR }} className="num" title={r.onScreenSeconds != null ? `${r.onScreenSeconds}s on screen` : (r.logo ? 'logo never detected' : 'no logo mapped')}>{pct(r.visibility)}</td>
                   <td style={{ ...tdR }}>
                     <input
                       type="number"
@@ -157,6 +159,11 @@ export default function LocationTable({ analysisId, enabled = true }: Props) {
           AI % from {criteria.length} criteria: <span style={{ color: 'var(--c-dim)' }}>{criteria.join(', ') || 'none'}</span>
           {' · '}AI Adjusted blend β=<span style={{ color: 'var(--c-dim)' }}>{adjustWeight.toFixed(2)}</span>{' '}
           — configure in Settings.
+          {!teamFiltered && (
+            <span style={{ color: 'var(--c-ink)' }}>
+              {' · '}Target-team filter did not run: locations include every detection of their brand.
+            </span>
+          )}
         </span>
         <div style={{ flex: 1 }} />
         {error && <span style={{ color: '#e08585' }}>{error}</span>}

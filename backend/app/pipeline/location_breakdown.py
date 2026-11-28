@@ -4,19 +4,22 @@ The location breakdown table (Location | Logo | Human % | AI % | Human-AI %) nee
 the **AI %** column to react instantly when the user ticks/unticks algorithm
 criteria in Settings — without re-running detection. So instead of a single baked
 visibility number, the pipeline persists each detection's Tier-1 factor components
-(`facts_json`), and this module recomputes the per-zone quality share under any
+(`facts_json`), and this module recomputes the per-location quality share under any
 chosen subset of factors.
 
-AI % semantics mirror the existing body-zone breakdown: each anchor zone's share
-of the total quality-weighted exposure attributed to zones (≈100 % across zones).
-A configured Location inherits its mapped anchor's share; when several locations
-share one anchor (close neck/back slots COCO-17 can't separate) the share is split
-evenly between them so the column still totals ~100 %.
+A Location is a sponsor's place on the kit, so it owns the detections of ITS
+brand (aliases normalised), wherever pose put them; AI % = its share of the
+quality exposure over the configured locations (sums to 100 %). Only a brand
+mapped to several locations is split between them by pose anchor. Until
+2026-11-28 a location took every detection on its pose anchor, of any brand,
+which credited e.g. "Sleeve 3 (Bartercard)" with mostly other brands' exposure
+(design/05 Z1, §8).
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 
+from app.config import normalize_class
 from app.pipeline.exposure import _duration_weight
 
 # The tickable criteria. `scope` documents where each factor acts; `affectsShare`
@@ -113,30 +116,6 @@ def _zone_metrics(facts: list[dict], enabled: set[str]) -> dict:
     return base
 
 
-def _zones_by_id(facts: list[dict]) -> dict[str, list[dict]]:
-    by_zone: dict[str, list[dict]] = defaultdict(list)
-    for f in facts:
-        zone = f.get("zone")
-        if zone:
-            by_zone[zone].append(f)
-    return by_zone
-
-
-def compute_zone_detail(facts: list[dict], enabled: list[str]) -> dict[str, dict]:
-    """anchor zone id -> metrics dict (incl. `share` %), explaining the AI %."""
-    enabled_set = {e for e in enabled if e in CRITERIA_KEYS}
-    metrics = {z: _zone_metrics(fs, enabled_set) for z, fs in _zones_by_id(facts).items()}
-    denom = sum(m["quality"] for m in metrics.values()) or 1.0
-    for m in metrics.values():
-        m["share"] = m["quality"] / denom * 100.0
-    return metrics
-
-
-def compute_zone_shares(facts: list[dict], enabled: list[str]) -> dict[str, float]:
-    """anchor zone id -> % share of total quality exposure (sums to ~100)."""
-    return {z: m["share"] for z, m in compute_zone_detail(facts, enabled).items()}
-
-
 def _round_to_total(raw: dict[str, float], target: float = 100.0) -> dict[str, float]:
     """Round each value to 2 decimals so the rounded values sum EXACTLY to target.
 
@@ -184,30 +163,60 @@ def compute_ai_adjusted(
     return _round_to_total(out_raw, 100.0)
 
 
-def compute_location_ai_percentages(
-    facts: list[dict], enabled: list[str], anchor_by_location: dict[str, str]
-) -> dict[str, float]:
-    """location id -> AI %, normalised to EXACTLY 100 % across configured locations.
+def _scaled(m: dict, k: float) -> dict:
+    """A copy of zone metrics with the additive fields scaled by k (means unchanged)."""
+    out = dict(m)
+    for key in ("quality", "totalDuration", "detections", "segments"):
+        out[key] = m[key] * k
+    return out
 
-    Only quality exposure that lands on an anchor mapped to a location counts;
-    exposure on unmapped anatomical zones (e.g. abdomen, opposite shoulder) is
-    excluded, so the column totals 100 % over the locations the customer set up.
-    When several locations map to the same anchor, that anchor's quality is split
-    evenly between them. Final values are rounded so they sum to exactly 100.00.
+
+def compute_location_detail(
+    facts: list[dict], enabled: list[str], brand_by_location: dict[str, str | None],
+    anchor_by_location: dict[str, str],
+) -> dict[str, dict]:
+    """location id -> metrics (quality, detections, on-screen seconds, factor means)
+    of the detections that belong to it.
+
+    A location owns the detections of its brand (keys normalised through
+    `normalize_class`, so "romatica" / "acs_group" match the model's classes),
+    wherever pose placed them. A brand mapped to several locations keeps ONE
+    total (its metrics computed once over all its detections), shared between
+    those locations by weight: the frame-weighted seconds of the brand's
+    detections on each location's anchor (shared evenly between locations on
+    the same anchor), evenly when none matched. Computing each subset separately would re-segment
+    interleaved frames and count the same seconds more than once.
+    Locations without a brand are left out.
     """
-    detail = compute_zone_detail(facts, enabled)
+    enabled_set = {e for e in enabled if e in CRITERIA_KEYS}
+    brand = {loc: normalize_class(b) for loc, b in brand_by_location.items() if b}
+    locs_of: dict[str, list[str]] = defaultdict(list)
+    for loc, key in brand.items():
+        locs_of[key].append(loc)
+    by_brand: dict[str, list[dict]] = defaultdict(list)
+    for f in facts:
+        by_brand[normalize_class(f.get("brandKey") or "")].append(f)
 
-    # Anchors actually mapped to at least one location, and how many share each.
-    anchor_loc_count: dict[str, int] = defaultdict(int)
-    for anchor in anchor_by_location.values():
-        if anchor:
-            anchor_loc_count[anchor] += 1
+    detail: dict[str, dict] = {}
+    for key, locs in locs_of.items():
+        mine = by_brand.get(key, [])
+        if len(locs) == 1:
+            detail[locs[0]] = _zone_metrics(mine, enabled_set)
+            continue
+        whole = _zone_metrics(mine, enabled_set)
+        sharing = Counter(anchor_by_location.get(loc) for loc in locs)
+        # weight = frame-weighted seconds on each anchor, NOT segment quality
+        # (segmenting a subset of interleaved frames is what over-counts)
+        matched = {a: sum(_frame_weight(f, enabled_set) * (f.get("durSec") or 0.5)
+                          for f in mine if f.get("zone") == a) for a in sharing}
+        weight = {loc: matched[anchor_by_location.get(loc)] / sharing[anchor_by_location.get(loc)]
+                  for loc in locs}
+        total = sum(weight.values())
+        for loc in locs:
+            detail[loc] = _scaled(whole, weight[loc] / total if total > 0 else 1 / len(locs))
+    return detail
 
-    # Raw (unrounded) share per location, over the mapped anchors only.
-    raw: dict[str, float] = {}
-    for loc_id, anchor in anchor_by_location.items():
-        quality = detail.get(anchor, {}).get("quality", 0.0)
-        n = anchor_loc_count.get(anchor, 1) or 1
-        raw[loc_id] = quality / n
 
-    return _round_to_total(raw, 100.0)
+def compute_location_ai_percentages(detail: dict[str, dict]) -> dict[str, float]:
+    """location id -> AI %: share of quality exposure, rounded to sum EXACTLY 100.00."""
+    return _round_to_total({loc: m["quality"] for loc, m in detail.items()}, 100.0)

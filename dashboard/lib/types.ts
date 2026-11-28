@@ -195,7 +195,7 @@ export interface LocationBreakdownRow {
   brandKey: string | null
   logo: string
   humanPercentage: number
-  // null = no measurement (no logo mapped, or the anchor zone never detected).
+  // null = no measurement (no logo mapped, or this brand never detected).
   aiPercentage: number | null
   // AI % reconciled toward the human reference (null when there is no AI %).
   aiAdjusted: number | null
@@ -212,6 +212,9 @@ export interface LocationBreakdown {
   enabledCriteria: string[]
   // AI Adjusted blend weight β (0 = pure AI, 1 = pure human reference).
   adjustWeight: number
+  // false = the target-team filter did not run: locations count every detection of
+  // their brand, incl. opponents, boards and crowd (design/05 §8.2).
+  teamFiltered?: boolean
   rows: LocationBreakdownRow[]
 }
 

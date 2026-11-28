@@ -23,7 +23,7 @@
 > - Giữ cả `unknown` làm tổng giây tăng từ 68,5 lên 116,0 s. Theo clip, mức tăng rất khác nhau: A 0 → 7,5 s; D 0; E +29 %; G +250 %; H +5 %. Riêng G góp 32,5/47,5 s.
 > - Mọi detection bị bỏ đã kiểm bằng mắt (79 detection khác nhau đọc được, trên 83 ô ảnh; 28 ca `other` dồn vào 10 frame) đều nằm trên áo Bradford.
 >
-> **Chưa đổi chính sách**, cần người dùng quyết; việc còn lại ở [04b](04b-team-backlog.md).
+> **Chưa đổi chính sách:** 2026-11-28, người dùng quyết chờ đo trận Bradford mặc áo khách trước (04b T10 → T1a). Việc còn lại ở [04b](04b-team-backlog.md).
 
 ---
 
@@ -460,7 +460,7 @@ Nhãn chủ là nhãn của **track người**. Kiểm bằng mắt ở §2 W3 c
   - Kèm theo: theo dõi `byState` mỗi trận và audit ngẫu nhiên. Trận áo khách audit bắt buộc cho tới khi có T10.
   - **T1b** (`keep_unassigned`): chờ E5 / ownership bằng mask.
   - Báo cáo đã gửi theo chính sách cũ sẽ không so được với báo cáo mới.
-- **Chưa đổi:** `backend/.env` là file của người dùng; việc này cần người dùng quyết.
+- **Quyết định (2026-11-28):** người dùng giữ chính sách hiện tại cho tới khi đo được trận Bradford mặc áo khách (04b T10); sau đó mới xét T1a.
 
 ### 8.6 Chưa làm
 

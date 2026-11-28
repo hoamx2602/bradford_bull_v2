@@ -16,7 +16,13 @@ ticks/unticks criteria in Settings — without re-running detection.
 Source of truth in code:
 - `backend/app/pipeline/visibility.py` — the per-frame Tier-1 factors.
 - `backend/app/pipeline/location_breakdown.py` — frame weight, segmentation,
-  zone quality, zone→location share, normalisation, AI Adjusted.
+  location quality (by brand), normalisation, AI Adjusted.
+
+> **Changed 2026-11-28 (design/05 Z1, §8).** A location used to take every detection
+> on its pose anchor, of **any** brand, so e.g. *Sleeve 3 (Bartercard)* was mostly
+> other brands' exposure. A location now owns the detections of **its own brand**,
+> wherever pose put them. Analyses are recomputed with the new rule when the table
+> or the Excel file is opened.
 - `backend/app/api/xlsx_export.py` — the "AI % Detail" sheet layout.
 
 ---
@@ -29,15 +35,15 @@ Source of truth in code:
         ▼
  frame_weight = product of the ENABLED factors             (disabled factor = 1.0)
         │
-        ▼   group a zone's detections into time SEGMENTS
+        ▼   take the detections of the LOCATION'S BRAND, group them into time SEGMENTS
  quality_segment = mean(frame_weight) × duration_weight × duration
         │
-        ▼   sum over a zone's segments
- quality_zone  = Σ quality_segment
+        ▼   sum over the location's segments
+ quality_location = Σ quality_segment
         │
-        ▼   share of all zones, then map zone → location
- AI %(location) = quality(anchor) / (#locations sharing anchor)
-        │        then normalise to EXACTLY 100 % over configured locations
+        ▼   share over the configured locations
+ AI %(location) = quality_location / Σ quality_location
+        │        normalised to EXACTLY 100 % (largest remainder)
         ▼
  AI %   (the column)            AI % Detail sheet exposes every number above
 ```
@@ -57,7 +63,7 @@ detection in each sampled frame is persisted as one **fact**:
 | Field | Meaning |
 |---|---|
 | `t` | timestamp (seconds) of the sampled frame |
-| `zone` | the body **anchor** the detection was assigned to (from pose keypoints) |
+| `zone` | the body **anchor** pose assigned (None when pose found no body); only used to split a brand sold at several locations |
 | `brandKey` | which brand was detected |
 | `size`, `pos`, `clarity`, `obb` | the four Tier-1 factors (§2) |
 | `durSec` | seconds represented by one sample = `1 / SAMPLE_FPS` (0.5 s at 2 fps) |
@@ -143,13 +149,13 @@ Default enabled: `size, position, clarity, obb, durationWeight`.
 
 ---
 
-## 4. Tier-2 — segments, duration weight, zone quality
+## 4. Tier-2 — segments, duration weight, location quality
 
-The factors are per-frame; exposure value is per *appearance*. For each **zone**, its
-facts are sorted by time and cut into **segments** (a continuous on-screen run):
+The factors are per-frame; exposure value is per *appearance*. For each **location**, the
+facts of its brand are sorted by time and cut into **segments** (a continuous on-screen run):
 
 ```
-dt        = durSec of the zone's first fact (fallback 0.5)
+dt        = durSec of the location's first fact (fallback 0.5)
 gap_limit = max(dt × 2.5, dt + 0.05)
 → start a NEW segment whenever the time gap to the previous fact > gap_limit
 ```
@@ -172,40 +178,44 @@ quality_segment = mean_w × dw × duration
 | 1 – 5 s | 1.0 |
 | > 5 s | 1.2 |
 
-The zone total:
+The location total:
 ```
-quality_zone     = Σ quality_segment          (over the zone's segments)
-on_screen_zone   = Σ duration                 (raw seconds the zone was visible)
+quality_location   = Σ quality_segment        (over the location's segments)
+on_screen_location = Σ duration               (raw seconds the brand was visible)
 ```
 
-`quality_zone` is the single number that ultimately drives the AI %.
+`quality_location` is the single number that ultimately drives the AI %.
 
 ---
 
-## 5. From zone quality to AI %
+## 5. From location quality to AI %
 
-### 5.1 Zone share
-```
-zone_share(z) = quality_zone(z) / Σ_all_zones quality_zone × 100
-```
-This sums to ~100 % across **all** anatomical zones, mapped or not.
-
-### 5.2 Zone → Location, with even split
-Locations are a customer taxonomy (Main Sponsor, Sleeve 1/2/3, Collar Bone, …); each
-maps to one pose **anchor**. The AI % the customer sees is computed over **configured
-locations only**:
+### 5.1 Which detections belong to a location
+Locations are a customer taxonomy (Main Sponsor, Sleeve 1/2/3, Collar Bone, …). Each has
+a brand for this video's kit (Settings, or a per-video override). Because a sponsor buys
+one fixed place on the kit, **a location owns the detections of its brand**:
 
 ```
-raw(location) = quality( location's anchor ) / n
-                where n = number of logo-bearing locations sharing that anchor
+mine(location) = facts whose brandKey == location's brand     (aliases normalised:
+                                                               romatica → romantica, acs_group → asc_group)
+raw(location) = quality( mine(location) )
+if the brand is mapped to several locations:
+    whole = quality( all facts of the brand )                        (computed ONCE)
+    w(location) = Σ frame_weight × durSec of the brand's facts on the location's anchor
+                  (÷ number of locations sharing that anchor; all equal if nothing matched)
+    raw(location) = whole × w(location) / Σ w
 ```
-- Exposure on **unmapped** zones (abdomen, opposite shoulder, …) is excluded, so the
-  column totals 100 % over the locations the customer actually set up.
-- When several locations map to one anchor (e.g. Collar Back / Nape Neck / Top Back
-  all map to `back-top`, which COCO-17 keypoints can't separate), that anchor's
-  quality is split **evenly** between them.
-- A location with **no logo** is attributed nothing (its AI %, AI Adjusted, Visibility
-  cells are left blank), and does not draw any of the anchor's share.
+- Pose is **not** used for a brand sold at one place. Pose puts the logo on the wrong body
+  slot in 40–50 % of detections (design/05 Z2), so the old anchor rule mixed brands.
+- A location with **no logo**, or whose brand was never detected, has no value (blank
+  cells) and takes nothing from the others.
+- A brand the detector has no class for (e.g. Lawrence), or whose key differs from the
+  model's (Cedar Court vs `cch`, pending the club), gets no value.
+
+### 5.2 Share
+```
+AI %(location) = raw(location) / Σ raw(all locations with a value) × 100
+```
 
 ### 5.3 Normalise to exactly 100.00 %
 The raw values are rounded with the **largest-remainder method** so the printed numbers
@@ -222,7 +232,7 @@ That rounded, normalised number is the **`AI %`** column.
 Excel sheet 2 (`xlsx_export.py`). **One row per location** (the parameter cells are
 left **blank** when the location has no logo, because no exposure is attributed to it).
 The sheet header also records the **Enabled criteria** string, so any row is fully
-reproducible. The 13 columns are explained one by one below; each entry says *what it
+reproducible. The 12 columns are explained one by one below; each entry says *what it
 is*, *where it comes from*, *its typical range*, and *what pushes it up or down*.
 
 ### 6.1 `Location`
@@ -230,36 +240,26 @@ is*, *where it comes from*, *its typical range*, and *what pushes it up or down*
 - **Source:** Settings → Locations (`anchor_by_location` config). Pure label, not measured.
 - **Note:** the row exists even with no logo; in that case every measured column is blank.
 
-### 6.2 `Anchor zone`
-- **What:** the pose **anchor** id this location maps to, e.g. `chest-center`, `back-top`.
-- **Source:** Settings (the Location→Anchor mapping). All measurement happens per *anchor*,
-  then is handed to the location — so two locations on the **same** anchor read the same
-  raw parameters and split the share (see §5.2).
-- **Why it matters:** the anchor is the key the facts were bucketed under (`fact["zone"]`).
-  If the mapping is wrong, every number on the row describes the wrong body area.
+### 6.2 *(removed 2026-11-28)* `Anchor zone`, `Locations on anchor`, `Quality (whole zone)`
+These columns existed while AI % was computed per pose anchor. A location's numbers
+now come from its own brand's detections, so there is one `Quality` column and no
+sharing between locations.
 
 ### 6.3 `Logo`
 - **What:** the brand shown at this location, **for this video's kit** (home vs away).
 - **Source:** Settings, kit-aware — `brand_key` (home/default) or `brand_key_away`.
-- **Note:** the AI never used this brand name to compute the share — attribution is by
-  **zone**, not by detected class (see limit §9.1). The column is for human reading only.
+- **Note:** this brand selects which detections the row counts (§5.1).
 
 ### 6.4 `AI %`
 - **What:** the final headline number — this location's normalised share of quality exposure.
 - **Source:** §5 (`compute_location_ai_percentages`).
 - **Range:** 0–100; the column **sums to exactly 100.00 %** across logo-bearing locations.
-- **Up/down:** rises with this anchor's **Quality exposure** relative to the others; falls
-  if it shares its anchor with other locations (even split) or if other zones get more
-  exposure. Changing enabled criteria in Settings recomputes it instantly.
+- **Up/down:** rises with this brand's **Quality** relative to the other locations' brands.
+  Changing enabled criteria in Settings recomputes it instantly.
 
-### 6.5 `Quality (whole zone)` and `Quality (this location)`
-- **What:** `quality_zone` — the engine's core measure of *how much valuable screen time*
-  this zone got — and the slice of it attributed to this one location.
-- **Why two columns:** several locations can map to the same anchor (COCO-17 cannot
-  separate the neck/upper-back slots), and the zone's quality is then split evenly
-  between them — see `Locations on anchor`. **AI % is the share of
-  `Quality (this location)`**, so reading it against the whole-zone figure makes the
-  two columns look contradictory for any shared anchor.
+### 6.5 `Quality`
+- **What:** `quality_location` — the engine's core measure of *how much valuable screen time*
+  this location's brand got.
 - **Source / formula (§4):** `Σ_segments ( mean(frame_weight) × duration_weight × duration )`.
 - **Unit:** quality-weighted seconds (a segment of 2 s at frame_weight 0.1 and dw 1.0 → 0.2).
 - **Up/down:** more on-screen time, higher per-frame weight (big/central/clear logo), and
@@ -267,10 +267,8 @@ is*, *where it comes from*, *its typical range*, and *what pushes it up or down*
   not sum to 100 — it is the raw fuel that §5 turns into the percentage.
 
 ### 6.6 `Detections`
-- **What:** how many sampled frames contained a logo in this zone. Zone-level: locations
-  sharing an anchor report the same count (as they do for `Segments`, `On-screen (s)`
-  and every `Mean *` column).
-- **Source:** count of facts for the anchor.
+- **What:** how many sampled detections of this location's brand were counted.
+- **Source:** count of the location's facts (§5.1).
 - **Unit:** frames at the sample rate (2 fps → 100 detections ≈ 50 s of *frames*, but not
   necessarily 50 continuous seconds).
 - **Use:** a confidence/sample-size cue. A big AI % built on very few detections is fragile;
@@ -285,8 +283,8 @@ is*, *where it comes from*, *its typical range*, and *what pushes it up or down*
   the exposure was steady or fragmented.
 
 ### 6.8 `On-screen (s)`
-- **What:** `on_screen_zone` — total **raw** seconds the zone was visible.
-- **Source / formula (§4):** `Σ duration` over the zone's segments.
+- **What:** `on_screen_location` — total **raw** seconds the brand was visible.
+- **Source / formula (§4):** `Σ duration` over the location's segments.
 - **Range:** 0 … video length. **Not** weighted by criteria, **not** normalised.
 - **Relation:** this is the numerator of **Visibility %** (§7). Compare it with *Quality
   exposure*: if On-screen is high but Quality is low, the logo was visible but small / off-centre
@@ -341,7 +339,7 @@ is*, *where it comes from*, *its typical range*, and *what pushes it up or down*
 These are not part of the AI % chain but appear next to it; see
 [`10-location-breakdown.md`](10-location-breakdown.md) §5–6 for detail.
 
-- **Visibility %** = `on_screen_zone / video_duration × 100`. Raw presence, **not**
+- **Visibility %** = `on_screen_location / video_duration × 100`. Raw presence, **not**
   weighted by criteria and **not** normalised to 100 %.
 - **AI Adjusted %** = convex blend of the AI distribution with a human reference
   (manual *Human AI %* if entered, else contractual *Human %*), both normalised to
@@ -355,7 +353,7 @@ These are not part of the AI % chain but appear next to it; see
 
 ## 8. Worked example
 
-Take a zone `chest-center` with three sampled detections (2 fps, `durSec = 0.5`) and
+Take the location *Main Sponsor* (brand Top Notch) with three sampled Top Notch detections (2 fps, `durSec = 0.5`) and
 all four per-frame factors enabled.
 
 | t (s) | size | pos | clarity | obb | frame_weight |
@@ -369,25 +367,33 @@ Gaps are 0.5 s ≤ `gap_limit` (1.25 s) → **one segment**.
 duration = (11.0 − 10.0) + 0.5 = 1.5 s
 mean_w   = (0.112 + 0.1115 + 0.0886) / 3 = 0.1040
 dw       = duration_weight(1.5 s) = 1.0        # 1–5 s band
-quality_zone = 0.1040 × 1.0 × 1.5 = 0.1560
+quality_location = 0.1040 × 1.0 × 1.5 = 0.1560
 ```
 "AI % Detail" for this row would read: Detections 3, Segments 1, On-screen 1.50 s,
 Mean Size 0.200, Mean Position 0.800, Mean Clarity 0.650, Mean OBB 1.000, Mean frame
-weight 0.1040, Quality exposure 0.1560. If every other configured location summed to a
+weight 0.1040, Quality 0.1560. If every other configured location summed to a
 quality of, say, 0.624, then `AI % = 0.156 / (0.156 + 0.624) × 100 = 20.00 %` (before
-even-split / largest-remainder rounding).
+largest-remainder rounding).
 
 ---
 
 ## 9. Known limits (that affect the numbers)
 
-1. **Detector bias** — an over-detected class inflates the quality of its zone. AI
+1. **Detector bias** — an over-detected or mislabelled class inflates its location. AI
    Adjusted reconciles this at the *reporting* layer; fixing the *root* needs detector
    tuning (per-class confidence, false-positive filtering).
-2. **Close neck/back slots** share one anchor (`back-top`); their split is the even
-   division of §5.2, not a true per-slot measurement.
-3. **Exposure outside the taxonomy** (abdomen, opposite shoulder, …) is dropped from
-   the share so the column totals 100 % over configured locations only.
-4. AI %, Visibility and exposure cover the **whole** video, even though the annotated
+2. **A brand at several locations** is split by pose anchor, which is right only 50–60 %
+   of the time (design/05 Z2): the brand's total is computed once and shared by the
+   frame-weighted seconds on each location's anchor, so the parts add up exactly to the
+   total (splitting the facts first would re-segment interleaved frames and count the
+   same seconds twice). None in the current seed.
+6. **Team filter:** locations go by brand, so if the target-team filter did not run
+   (off or failed), they include every detection of the brand (opponents, boards,
+   crowd). The API returns `teamFiltered: false` and the table / Excel say so.
+3. **Brands outside the taxonomy** (detected but not configured at any location) are
+   left out of the share, so the column totals 100 % over configured locations only.
+4. Analyses before 2026-11-28 stored facts only for detections pose attributed to a body
+   anchor; newer ones store every kept live detection.
+5. AI %, Visibility and exposure cover the **whole** video, even though the annotated
    preview / overlay clips only cover the first ~30–60 s.
 ```

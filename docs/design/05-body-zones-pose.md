@@ -11,6 +11,12 @@
 > - (b) kiểm tra tính hợp lý, gắn cờ detection ở vùng "không thể".
 >
 > Tiết kiệm ~0,2 s/frame. Effort khoảng 3–4 ngày công.
+>
+> **Trạng thái 2026-11-28.**
+> - **Z1 đã sửa** (người dùng đồng ý): AI % / Visibility % của mỗi location giờ chỉ tính detection **đúng brand** của location đó (gộp alias), bất kể pose đặt logo ở đâu. Pose chỉ còn dùng để chia một brand có ở nhiều location.
+> - Trên 18 video trong DB, mỗi video một analysis [ĐO-DA]: Sleeve 3 (Bartercard) 14,8 → 4,8 %; Top Back (MCP) 2,5 → 11,1 %. EMV không đổi.
+> - Pose chạy một lần mỗi frame (Z9, qua doc 04).
+> - Việc còn lại ở [05b](05b-zones-backlog.md); kết quả ở §8.
 
 ---
 
@@ -272,3 +278,77 @@ Compute: −0,20 s/frame (≈ −40 phút/trận @2 fps trên MPS).
 - [PR] Zhang S.-H. et al. *Pose2Seg: Detection Free Human Instance Segmentation.* CVPR 2019. https://arxiv.org/abs/1803.10683
 - [V] Ultralytics YOLO11-pose/seg (AGPL-3.0). https://docs.ultralytics.com
 - [IND] Đo trong dự án: `bradford_bulls_data/backend/app.db` (facts_json, 18 video duy nhất, 69.453 detection); `scratchpad/zones/{acc,purity,measure,analyse,timing2}.py`; ảnh kit `registry/super_league/clubs/bradford_bulls/kits/home.jpg`; memory `bodyseg-overlay-quality`, `bodyseg-mesh-sam3d`, `densepose-bodyseg-mac-build`.
+
+---
+
+## 8. Đã làm và đo lại (2026-11-28)
+
+Nhánh `feat/temporal-timeline`. Script: `bradford_bulls_research/notes/2026-11-28-doc05-zone-measurements/location_ai.py` (chỉ đọc DB). §8 đã qua một vòng review độc lập; số dưới đây là bản sau khi sửa. Dữ liệu: `bradford_bulls_data/results/doc05_zones_2026-11-28/location_ai.json`.
+
+### 8.1 Trạng thái từng điểm yếu
+
+| # | Trạng thái | Ở đâu |
+|---|---|---|
+| Z1 AI % location bỏ qua brand | **Xong** (§8.2) | — |
+| Z2, Z3 Slot pose sai, lật trước/sau | Không còn ảnh hưởng AI % / Visibility % cho brand chỉ có một location. Vẫn ảnh hưởng hình body 3D (`bodyZones`) | 05b K8 |
+| Z4 Trái/phải theo ảnh | Như Z2: không còn ảnh hưởng location một-brand | 05b K8 |
+| Z5 Anchor gần nhất không ngưỡng | Như Z2 | 05b K8 |
+| Z6 Seed / key lệch | **Phần lớn xong:** `romatica`, `acs_group` gộp qua alias (doc 02 §8.1), và giờ breakdown cũng dùng alias. Còn `lawrence` (không có class) và `cedar_court` vs `cch` (chờ club) | 05b K2, 02b L3 |
+| Z7 Chọn người theo bbox | Không còn ảnh hưởng location một-brand | 04b T4 |
+| Z8 Chạy sau team filter | Còn: location chỉ thấy detection team filter giữ lại | 04b T1a |
+| Z9 Pose chạy 2 lần | **Xong** qua doc 04 §8.4 | — |
+
+### 8.2 AI % theo brand (Z1) — đã sửa
+
+- **Cơ chế (không phụ thuộc clip):**
+  - Một location là vị trí một sponsor mua trên áo. Location cũ lấy **mọi** detection mà pose đặt ở anchor của nó, bất kể brand.
+  - Pose sai slot 40–50 % (Z2), và nhiều location dùng chung anchor. Vì vậy location nào cũng nhận exposure của brand khác. Điều này đúng với mọi trận, mọi CLB dùng cách gán này.
+- **Sửa:**
+  - `location_breakdown.compute_location_detail`: location sở hữu các detection có `brandKey` (qua `normalize_class`, nên `romatica` khớp `romantica`) bằng brand của nó.
+  - Brand gắn ở ≥2 location: tính tổng của brand **một lần**, rồi chia theo trọng số = giây (nhân frame weight) của detection nằm trên anchor của từng location; hai location chung anchor thì chia đều. Tổng các location đúng bằng tổng của brand. Nếu chia detection ra trước rồi mới tính, các frame xen kẽ của cùng một lần xuất hiện sẽ bị tách segment và đếm hai lần (reviewer tái hiện: 10 s thành 19 s).
+  - `compute_location_ai_percentages` chia trên các location đó, tổng đúng 100,00.
+  - Bỏ cơ chế "chia đều anchor dùng chung" và các hàm theo zone không còn dùng.
+  - Sheet Excel "AI % Detail" giờ mỗi dòng là số của chính location (bỏ cột `Anchor zone`, `Locations on anchor`, `Quality (whole zone)`).
+  - Tài liệu: `docs/10-location-breakdown.md` §3.5, §8; `docs/11-ai-percentage-calculation.md` §0, §4–6, §9.
+  - Test: `tests/test_location_breakdown.py`: brand đúng dù pose đặt sai chỗ; alias; brand ở 2 location (giữ tổng, không đếm hai lần); sheet Excel; endpoint chạy trên DB test (kit khách, override theo video, ô trống khi brand không xuất hiện, mẫu số Visibility, cờ team filter).
+  - Script `run_match_report.py` đã sửa theo tham số mới của file Excel.
+  - **Không có team filter thì báo:** khi filter không chạy, location đếm mọi detection của brand. API trả `teamFiltered: false`, bảng trên dashboard và file Excel ghi rõ.
+- **Facts:** analysis mới lưu facts cho **mọi** detection live được giữ, kể cả khi pose không gán được vùng (`zone` = None). Trước đây chỉ lưu detection có vùng, nên AI % phụ thuộc pose. Analysis cũ giữ facts cũ.
+- **Đo** [ĐO-DA, `location_ai.py`; `app.db` trên Mac có 32 analysis có facts nhưng chỉ **18 video**, vì nhiều clip được chạy 2–4 lần; lấy một analysis mỗi video (bản mới nhất); criteria: size, position, clarity, obb, duration weight]:
+
+| Location (brand) | AI % cũ (TB 18 video) | AI % mới | Cũ, trọng số theo thời lượng | Mới, trọng số theo thời lượng | Phần quality ở anchor là đúng brand (cũ) |
+|---|---|---|---|---|---|
+| Top Back Shorts (KLG) | 19,5 | 20,6 | 21,4 | 22,4 | 91 % |
+| Main Sponsor (Top Notch / Floor Tonic) | 16,4 | 16,6 | 11,9 | 11,5 | ≈98 % |
+| **Top Back (MCP)** | **2,5** | **11,1** | 2,2 | 12,6 | 93 % |
+| Bottom Back (ACS Group) | 10,2 | 10,8 | 7,7 | 7,4 | 83 % |
+| Shorts Back 2 (Paints & Lacquers) | 4,4 | 8,2 | 5,8 | 8,6 | 13 % |
+| Chest opp Badge (Romantica) | 2,5 | 6,4 | 2,5 | 6,7 | 14 % |
+| Shorts Back 1 (AON) | 5,4 | 6,2 | 5,3 | 9,1 | 11 % |
+| **Sleeve 3 (Bartercard)** | **14,8** | **4,8** | 15,4 | 5,7 | **8 %** |
+| Socks front (Ellgren) | 1,9 | 4,6 | 2,5 | 4,7 | 6 % |
+| Sleeve 2 (ATM) | 1,9 | 4,3 | 2,2 | 4,4 | 1 % |
+| Nape Neck (Fairway) | 2,5 | 2,1 | 2,2 | 1,8 | 14 % |
+| Socks back (EM Workwear) | 1,6 | 1,5 | 2,3 | 2,3 | 57 % |
+| Collar Back (MNA Support) | 2,5 | 1,5 | 2,2 | 1,8 | 0 % |
+| Collar Bone (MNA Cladding) | 3,7 | 1,4 | 3,6 | 1,1 | 1 % |
+| Sleeve 1 (Lawrence) | 4,7 | 0 | 6,0 | 0 | không có class |
+| Shorts Front (Cedar Court) | 5,5 | 0 | 6,9 | 0 | key lệch `cch` (chờ club) |
+
+  - Trung bình không trọng số coi clip 26 s ngang trận đầy đủ, nên có thêm cột theo thời lượng video. 4/18 video là áo khách (Main Sponsor = Floor Tonic).
+  - Cột cuối tính bằng quality theo segment của tập con, nên có thể lệch 100 % một chút.
+  - Production sau khi sửa cho đúng cột "AI % mới" trên cả 18 video (script assert).
+  - Chạy thử endpoint breakdown và file Excel trên một bản sao DB: tổng 100,00 %, file tạo được.
+- **Không đổi:** EMV và exposure theo brand (`pricing.py` không dùng slot).
+- **Điều kiện chưa phủ (CLAUDE.md §7):**
+  - Đúng bằng độ chính xác brand của detector: nhầm brand thì nhầm location (doc 02, 02b L1).
+  - Brand ở ≥2 location vẫn chia bằng pose (50–60 % đúng); seed hiện chưa có ca nào. Ellgren thực tế ở cả ngực và tất (05b K1).
+  - Chưa có "Human AI %" người nhập trong DB để đối chiếu (B4).
+  - **AI Adjusted** (β = 0,5) được đặt khi AI % còn sai cấu trúc; nên xem lại β khi có dữ liệu B4 (05b K9).
+  - **Phụ thuộc team filter:** trước đây facts chỉ có detection mà pose thấy người (một cổng yếu, vì không có ngưỡng khoảng cách); giờ location dựa hoàn toàn vào team filter để loại logo ngoài áo Bradford. Có filter thì hầu như không khác: trên 32 analysis, số facts ≈ số detection team filter giữ (lệch ≤ 0,3 %). Không có filter, hoặc nếu chọn 04b T1b, thì logo board / khán đài của sponsor sẽ vào location (đã báo bằng `teamFiltered`).
+  - Báo cáo Location đã gửi theo cách cũ không so được với báo cáo mới.
+  - Script `bradford_bulls_deliverables/scripts/export_club_evidence.py` (repo deliverables) còn import hàm cũ `compute_zone_detail`; chưa sửa vì nằm ngoài repo này (05b K10).
+
+### 8.3 Chưa làm
+
+Danh sách, lý do và điều kiện xong: [05b-zones-backlog.md](05b-zones-backlog.md).

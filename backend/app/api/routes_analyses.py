@@ -18,7 +18,7 @@ from app.db.repository import AnalysisRepository, SettingsRepository
 from app.pipeline.location_breakdown import (
     compute_ai_adjusted,
     compute_location_ai_percentages,
-    compute_zone_detail,
+    compute_location_detail,
 )
 from app.storage import get_storage
 
@@ -78,6 +78,12 @@ def _brand_label(brand_key: str | None) -> str:
     return SPONSOR_DISPLAY.get(key, display_name(key))
 
 
+def _team_filtered(a: Analysis) -> bool:
+    """Whether the target-team filter actually ran for this analysis."""
+    tf = (a.result_json or {}).get("teamFilter") or {}
+    return bool(tf.get("enabled"))
+
+
 def _analysis_kit(session: Session, analysis_id: str) -> str:
     """Which kit this analysis was run on ("home" / "away").
 
@@ -98,9 +104,9 @@ def _build_breakdown(
 ) -> tuple[list[str], str, list[dict], dict[str, dict]]:
     """Shared builder for the breakdown table + the per-anchor AI detail.
 
-    Returns (enabled_criteria, kit, rows, zone_detail). `rows` matches the JSON
-    the breakdown endpoint returns; `zone_detail` maps anchor id -> factor
-    metrics (used by the Excel export to explain each AI %).
+    Returns (enabled_criteria, kit, rows, location_detail). `rows` matches the
+    JSON the breakdown endpoint returns; `location_detail` maps location id ->
+    factor metrics (used by the Excel export to explain each AI %).
     """
     settings_repo = SettingsRepository(session)
     locations = settings_repo.list_locations()
@@ -113,7 +119,6 @@ def _build_breakdown(
         enabled = settings_repo.get_ai_criteria()
 
     facts = getattr(a, "facts_json", None) or []
-    zone_detail = compute_zone_detail(facts, enabled)
     video_seconds = a.video_duration_seconds or 0.0
 
     def effective_brand(loc) -> str | None:
@@ -126,23 +131,18 @@ def _build_breakdown(
         return (ov.brand_key if ov and ov.brand_key else default_brand)
 
     eff_brand = {loc.id: effective_brand(loc) for loc in locations}
-    # Only locations that actually have a logo get exposure — a slot with no
-    # sponsor (e.g. Collar Back) must not absorb a share of its anchor zone, and
-    # the zone's exposure splits across the logo'd locations sharing it only.
-    anchor_by_location = {
-        loc.id: loc.anchor_id for loc in locations if eff_brand[loc.id]
-    }
-    ai_pct = compute_location_ai_percentages(facts, enabled, anchor_by_location)
+    # Each location owns the detections of its own brand (design/05 Z1); a slot
+    # with no sponsor gets nothing.
+    loc_detail = compute_location_detail(
+        facts, enabled, eff_brand, {loc.id: loc.anchor_id for loc in locations})
+    ai_pct = compute_location_ai_percentages(loc_detail)
 
-    # A location only has a MEASURED value when its anchor zone was actually
-    # detected in this video. A mapped slot whose anchor never appeared (pose
-    # never resolved it, or the camera never showed it) is "no data" — its
-    # cells stay empty rather than reporting a computed 0.00 %, which would
-    # read as "measured zero exposure".
+    # A location only has a MEASURED value when its brand was actually detected
+    # in this video. Otherwise its cells stay empty
+    # rather than reporting a computed 0.00 %, which would read as "measured
+    # zero exposure".
     def _has_data(loc) -> bool:
-        return bool(eff_brand[loc.id]) and (
-            zone_detail.get(loc.anchor_id, {}).get("detections", 0) > 0
-        )
+        return loc_detail.get(loc.id, {}).get("detections", 0) > 0
 
     has_data = {loc.id: _has_data(loc) for loc in locations}
 
@@ -177,7 +177,7 @@ def _build_breakdown(
         # (not criteria-weighted), so it does not sum to 100 %. No measurement ->
         # null, not 0.
         on_screen = (
-            zone_detail.get(loc.anchor_id, {}).get("totalDuration", 0.0) if measured else None
+            loc_detail.get(loc.id, {}).get("totalDuration", 0.0) if measured else None
         )
         visibility = (
             round(on_screen / video_seconds * 100, 2)
@@ -197,7 +197,7 @@ def _build_breakdown(
             "humanAiPercentage": human_ai,
             "notes": ov.notes if ov else "",
         })
-    return enabled, kit, rows, zone_detail
+    return enabled, kit, rows, loc_detail
 
 
 @router.get("/{analysis_id}/location-breakdown")
@@ -221,6 +221,9 @@ def location_breakdown(
     return {
         "analysisId": analysis_id,
         "kit": kit,
+        # Locations go by brand, so without the team filter they include every
+        # detection of the brand (opponents, boards, crowd) — say so (design/05 §8.2).
+        "teamFiltered": _team_filtered(a),
         "enabledCriteria": enabled,
         "adjustWeight": adjust_weight,
         "rows": rows,
@@ -237,9 +240,10 @@ def export_location_xlsx(
     a: Analysis | None = AnalysisRepository(session).get(analysis_id)
     if a is None:
         raise HTTPException(status_code=404, detail="Analysis not found")
-    enabled, kit, rows, zone_detail = _build_breakdown(session, a, criteria)
+    enabled, kit, rows, loc_detail = _build_breakdown(session, a, criteria)
     content = build_location_workbook(
-        analysis=a, rows=rows, zone_detail=zone_detail, enabled=enabled, kit=kit
+        analysis=a, rows=rows, location_detail=loc_detail, enabled=enabled, kit=kit,
+        team_filtered=_team_filtered(a),
     )
     filename = f"{a.event_name or a.video_name or 'analysis'}_locations.xlsx".replace(" ", "_")
     return StreamingResponse(

@@ -153,7 +153,7 @@ export default function SettingsPage() {
                   <tr>
                     <th style={{ ...th, width: 40 }}>#</th>
                     <th style={th}>Location</th>
-                    <th style={th}>Anchor (pose zone)</th>
+                    <th style={th} title="Only used when one brand is mapped to several locations; otherwise a location counts every detection of its brand">Anchor (pose zone)</th>
                     <th style={th}>Logo (home)</th>
                     <th style={th}>Logo (away)</th>
                     <th style={{ ...th, width: 120 }}>Human %</th>

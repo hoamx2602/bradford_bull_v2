@@ -30,9 +30,8 @@ cho phép override theo từng video.
 
 > **Vị trí không có số liệu** → các cột AI %, AI Adjusted %, Visibility % để trống
 > ("—"), **không** điền `0.00` (0.00 sẽ đọc thành "đo được và bằng 0"). Hai trường
-> hợp: (a) chưa map logo nào vào vị trí đó, (b) có logo nhưng anchor zone của nó
-> chưa từng được detect trong video. Vị trí không logo cũng **không** nhận phần
-> exposure của zone — xem §6.
+> hợp: (a) chưa map logo nào vào vị trí đó, (b) có logo nhưng brand đó chưa từng
+> được detect trong video. Vị trí không logo không nhận exposure nào — xem §3.5.
 
 ---
 
@@ -67,7 +66,7 @@ Khi phân tích, mỗi detection (lấy mẫu 2 fps) lưu một fact:
 { t, zone, brandKey, size, pos, clarity, obb, durSec }
 ```
 
-- `zone` = vùng cơ thể (anchor) mà detection được gán (từ pose keypoints).
+- `zone` = vùng cơ thể (anchor) pose gán (None khi pose không thấy người); chỉ dùng khi một brand có ở nhiều location.
 - `durSec = 1 / SAMPLE_FPS` (mặc định 2 fps → 0.5s mỗi frame mẫu).
 - `size, pos, clarity, obb` = 4 thành phần **Tier-1 visibility** (xem §3.2).
 
@@ -89,9 +88,9 @@ frame_weight = tích các factor ĐANG BẬT     (factor tắt = 1.0)
 Bật/tắt factor ở Settings → đổi `frame_weight` → đổi AI %. Mặc định bật:
 `size, position, clarity, obb, durationWeight`.
 
-### 3.4 Gom segment + Tier-2 (theo zone)
+### 3.4 Gom segment + Tier-2 (theo location)
 
-Với mỗi **zone**, sắp facts theo thời gian rồi cắt thành **segment** (khoảng cách
+Với mỗi **location**, sắp facts của brand đó theo thời gian rồi cắt thành **segment** (khoảng cách
 > 2.5·durSec coi như logo biến mất rồi xuất hiện lại):
 
 ```
@@ -99,23 +98,28 @@ duration  = (t_cuối − t_đầu) + durSec            (tối thiểu durSec)
 mean_w    = trung bình frame_weight trong segment
 dw        = duration_weight(duration)  nếu bật "Duration Weight", ngược lại 1.0
 quality_segment = mean_w × dw × duration
-quality_zone    = Σ quality_segment
+quality_location = Σ quality_segment
 ```
 
 **Duration weight** (độ dài segment): `< 1s → 0.5 · 1–5s → 1.0 · > 5s → 1.2`.
 
-### 3.5 Từ zone → location → AI %
+### 3.5 Từ brand → location → AI % (đổi 2026-11-28, design/05 Z1)
 
 ```
-zone_share      = quality_zone / Σ quality(mọi zone có logo) × 100
-AI%(location)   = zone_share(anchor) / n          (n = số location-có-logo dùng chung anchor)
+facts(location)  = các detection có brand = brand của location   (gộp alias: romatica → romantica)
+                   (brand gắn ở ≥2 location thì mới lọc thêm theo anchor pose)
+quality_location = Σ quality_segment trên facts(location)
+AI%(location)    = quality_location / Σ quality(mọi location có số liệu) × 100
 ```
 
-Sau đó **chuẩn hoá đúng 100.00%** trên các location có logo bằng phương pháp
-**phần dư lớn nhất** (largest-remainder) để tránh lệch 100.01% do làm tròn.
+Sau đó **chuẩn hoá đúng 100.00%** bằng phương pháp **phần dư lớn nhất**.
 
-> AI % gán theo **vùng (zone)**, không theo tên brand. Nếu nhiều logo cùng rơi vào
-> một vùng, exposure cộng chung cho vùng đó.
+> Trước 2026-11-28, AI % gán theo **vùng pose (anchor)**: mọi logo rơi vào vùng đó đều
+> được cộng cho location, bất kể brand. Ví dụ "Sleeve 3 (Bartercard)" trung bình 11,6 %,
+> nhưng chỉ khoảng 5 % trong đó là Bartercard. Giờ mỗi location chỉ tính đúng brand của nó,
+> vì mỗi sponsor mua một vị trí cố định trên áo. Pose chỉ còn dùng khi một brand có ở
+> nhiều location. Brand không có class trong detector (Lawrence), hoặc tên lệch với model
+> (Cedar Court vs `cch`, chờ club), thì để trống.
 
 ---
 
@@ -140,11 +144,11 @@ query `?criteria=size,clarity` ở API mà không lưu.
 ## 5. Visibility % — thời gian hiển thị
 
 ```
-Visibility%(location) = on_screen_seconds(zone) / video_duration_seconds × 100
+Visibility%(location) = on_screen_seconds(location) / video_duration_seconds × 100
 ```
 
-- `on_screen_seconds` = tổng `duration` các segment của zone (thời gian thực logo
-  trên màn hình tại vị trí đó).
+- `on_screen_seconds` = tổng `duration` các segment của location (thời gian thực
+  brand của vị trí đó trên màn hình).
 - Là **chỉ số hiện diện thô** — KHÔNG nhân trọng số criteria, KHÔNG chuẩn hoá → tổng
   không bằng 100%.
 - Khác AI % ở chỗ: AI % là *tỉ trọng so với các vị trí khác*; Visibility là *phần
@@ -193,44 +197,35 @@ AI_adjusted = (1 − β)·AI_norm  +  β·reference_norm
 
 ## 8. Sheet Excel "AI % Detail" — thông số tạo ra AI %
 
-Mỗi location-có-số-liệu một dòng, phơi bày các số sau (location không có số liệu
-để trống cả dòng). Vì `Detections / Segments / On-screen / các trung bình` là số
-của **cả zone**, sheet có thêm `Locations on anchor` và tách
-`Quality (this location)` (= quality zone ÷ số location dùng chung anchor) khỏi
-`Quality (whole zone)` — cột `AI %` khớp với *quality của location*, không khớp
-với quality cả zone:
+Mỗi location có số liệu là một dòng; location không có số liệu để trống cả dòng. Từ
+2026-11-28, mọi số trên dòng là của các **detection đúng brand** của location đó, nên không còn
+cột `Anchor zone` / `Locations on anchor` / `Quality (whole zone)`.
 
-| Cột | Nguồn | Ý nghĩa |
-|---|---|---|
-| **Anchor zone** | cấu hình | Vùng pose mà location map tới |
-| **AI %** | §3.5 | Kết quả cuối |
-| **Quality exposure** | `quality_zone` (§3.4) | Tổng giây quality-weighted của vùng |
-| **Detections** | đếm | Số detection rơi vào vùng (2 fps) |
-| **Segments** | đếm | Số lần xuất hiện liên tục |
-| **On-screen (s)** | `on_screen_seconds` | Tổng thời gian hiện trên màn hình |
-| **Mean Size** | TB `size` | Trung bình factor Size của vùng |
-| **Mean Position** | TB `pos` | Trung bình factor Position |
-| **Mean Clarity** | TB `clarity` | Trung bình confidence |
-| **Mean OBB** | TB `obb` | Trung bình OBB (=1.0 model HBB) |
-| **Mean frame weight** | TB `frame_weight` | Trung bình trọng số mỗi frame (theo criteria bật) |
-
-Header file Excel cũng ghi: Event, Video, **Kit**, Analysed at, **AI criteria enabled**.
-
----
+| Cột | Ý nghĩa |
+|---|---|
+| **Location**, **Logo** | Tên vị trí và brand (theo kit của video) |
+| **AI %** | Tỉ trọng quality của location (§3.5) |
+| **Quality** | Σ quality_segment của các detection đúng brand |
+| **Detections / Segments / On-screen (s)** | Số detection, số lần xuất hiện liên tục, tổng giây thô |
+| **Mean Size / Position / Clarity / OBB / frame weight** | Trung bình các factor trên detection của location |
 
 ## 9. Quy tắc tổng hợp (cheat sheet)
 
 - Tổng **AI %** và **AI Adjusted %** = **đúng 100.00%** trên các location có logo
   (largest-remainder rounding).
 - **Visibility %**, **Human %**, **Human AI %**: KHÔNG chuẩn hoá về 100%.
-- Location **không logo** → AI/AIadj/Visibility trống; không "ăn" phần của vùng;
-  vùng chia exposure cho các location-có-logo dùng chung anchor.
-- Location **có logo nhưng anchor chưa từng detect** → cũng để trống, và bị loại
-  khỏi phép trộn AI Adjusted (nếu không nó sẽ pha loãng phần trăm của các dòng
+- Location **không logo** → AI/AIadj/Visibility trống, không nhận exposure nào.
+- Location **có logo nhưng brand đó chưa từng được detect** → cũng để trống, và bị
+  loại khỏi phép trộn AI Adjusted (nếu không nó sẽ pha loãng phần trăm của các dòng
   thật sự đo được).
-- Nhiều location chung 1 anchor (Collar Back/Top Back/Nape Neck cùng `back-top`)
-  → exposure của anchor chia **đều** cho các location-có-logo đó.
-- AI % gán theo **vùng**, không theo brand được detect (xem giới hạn §10).
+- AI % gán theo **brand** (từ 2026-11-28, §3.5). Brand gắn ở ≥2 location: tính tổng
+  của brand **một lần**, rồi chia cho các location theo trọng số = giây (nhân frame
+  weight) của detection nằm trên anchor của từng location; hai location chung anchor
+  chia đều; không detection nào khớp anchor thì chia đều. Tổng các location đúng bằng
+  tổng của brand.
+- Team filter không chạy (tắt hoặc hỏng) → location đếm **mọi** detection của brand,
+  kể cả trên áo đối thủ, board, khán đài. API trả `teamFiltered: false`, bảng và file
+  Excel ghi rõ.
 
 ---
 
@@ -239,11 +234,14 @@ Header file Excel cũng ghi: Event, Video, **Kit**, Analysed at, **AI criteria e
 1. **Detector bias** — một số class (vd Bartercard) bị over-detect → bơm exposure
    cho vùng tương ứng. AI Adjusted trung hoà ở *tầng báo cáo*; chữa *gốc* cần
    tuning detector (per-class confidence, lọc false positive) — việc riêng.
-2. **Vùng cổ/gáy sát nhau** (Collar Back, Nape Neck, Top Back) COCO-17 không tách
-   được nên chia sẻ anchor `back-top` → AI % của chúng phụ thuộc cách chia đều.
-3. **Exposure rơi ngoài taxonomy** (abdomen, shoulder-r, …) bị loại khỏi tỉ trọng
-   để AI % tổng đúng 100% trên các vị trí khách đã cấu hình.
-4. **Overlay video** (annotated preview ~60s, body-seg/team-detect ~30s) chỉ phủ
+2. **Nhầm brand = nhầm location.** AI % đúng bằng độ chính xác brand của detector.
+3. **Brand ở ≥2 location** chia bằng pose (đúng 50–60 %, design/05 Z2); seed hiện chưa
+   có ca nào.
+4. **Brand không có trong taxonomy** (detect được nhưng không gắn location nào) bị loại
+   khỏi tỉ trọng, để AI % tổng đúng 100 % trên các vị trí khách đã cấu hình.
+5. **Phụ thuộc team filter:** không có filter thì location gồm cả detection ngoài áo
+   Bradford (xem §9).
+6. **Overlay video** (annotated preview ~60s, body-seg/team-detect ~30s) chỉ phủ
    đoạn đầu video dài; nhưng AI/exposure/Visibility phủ **toàn bộ** video.
 
 ---
@@ -257,7 +255,7 @@ Header file Excel cũng ghi: Event, Video, **Kit**, Analysed at, **AI criteria e
 
 **API (backend):**
 - `GET /api/analyses/{id}/location-breakdown[?criteria=...]` — bảng (kèm `kit`,
-  `enabledCriteria`, `adjustWeight`).
+  `enabledCriteria`, `adjustWeight`, `teamFiltered`).
 - `PUT /api/analyses/{id}/location-overrides` — lưu override + Human AI %.
 - `GET /api/analyses/{id}/location-export.xlsx` — file Excel 2 sheet.
 - `GET/PUT /api/settings/locations` · `/api/settings/ai-criteria[/options]` ·
@@ -266,6 +264,6 @@ Header file Excel cũng ghi: Event, Video, **Kit**, Analysed at, **AI criteria e
 **Mã nguồn chính:**
 - `backend/app/pipeline/location_breakdown.py` — toàn bộ công thức AI %/Adjusted.
 - `backend/app/pipeline/visibility.py` — factor Tier-1.
-- `backend/app/pipeline/bodyzones.py` — gán detection vào vùng pose.
+- `backend/app/pipeline/bodyzones.py` — gán detection vào vùng pose (chỉ dùng cho brand ở ≥2 location và hình body 3D).
 - `backend/app/api/routes_analyses.py` — dựng bảng, kit-aware, export.
 - `backend/app/api/xlsx_export.py` — sinh file Excel.

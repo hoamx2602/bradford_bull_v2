@@ -212,7 +212,7 @@ def print_table(rows: list[dict]) -> None:
 # -- one video ------------------------------------------------------------
 
 def export_report(analysis_id: str, out_dir: Path, criteria: str | None) -> Path:
-    from app.api.routes_analyses import _build_breakdown
+    from app.api.routes_analyses import _build_breakdown, _team_filtered
     from app.api.xlsx_export import build_location_workbook
     from app.db.base import session_scope
     from app.db.repository import AnalysisRepository
@@ -221,10 +221,11 @@ def export_report(analysis_id: str, out_dir: Path, criteria: str | None) -> Path
         analysis = AnalysisRepository(s).get(analysis_id)
         if analysis is None:
             raise SystemExit(f"analysis {analysis_id} not found")
-        enabled, kit, rows, zone_detail = _build_breakdown(s, analysis, criteria)
+        enabled, kit, rows, loc_detail = _build_breakdown(s, analysis, criteria)
         content = build_location_workbook(
-            analysis=analysis, rows=rows, zone_detail=zone_detail,
+            analysis=analysis, rows=rows, location_detail=loc_detail,
             enabled=enabled, kit=kit,
+            team_filtered=_team_filtered(analysis),
         )
         stem = analysis.event_name or analysis.video_name or analysis_id
 
