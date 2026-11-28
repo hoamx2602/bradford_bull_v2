@@ -349,7 +349,6 @@ class Settings(BaseSettings):
     # Brand-level runs bridge absences up to this many seconds (in time, not
     # samples, so segments don't change with SAMPLE_FPS). Runs also break at cuts.
     segment_gap_seconds: float = 1.0
-    prime_time_enabled: bool = False  # off by default; needs reliable match clock
 
     def resolved_model_path(self) -> str:
         return resolve_repo_path(self.model_path) or _default_logo_model()

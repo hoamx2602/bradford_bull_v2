@@ -27,25 +27,12 @@ import numpy as np
 from app.config import display_name
 from app.pipeline.colors import brand_bgr
 from app.pipeline.datatypes import Detection
+from app.pipeline.geometry import box_iou
 
 log = logging.getLogger("app.pipeline")
 
 # detect_fn(frame, t, imgsz) -> detections in that frame
 DetectFn = Callable[[object, float, int], list[Detection]]
-
-
-def _iou(a, b) -> float:
-    ax1, ay1, ax2, ay2 = a
-    bx1, by1, bx2, by2 = b
-    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
-    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
-    iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
-    inter = iw * ih
-    if inter <= 0:
-        return 0.0
-    aa = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
-    ab = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
-    return inter / (aa + ab - inter + 1e-9)
 
 
 def _shift(box, dx: float, dy: float):
@@ -127,7 +114,7 @@ class _PreviewStabilizer:
 
     def _score(self, det: Detection, tr: dict, pred) -> float:
         """> 0 when `det` can continue track `tr`, predicted at `pred`."""
-        iou = _iou(det.xyxy, pred)
+        iou = box_iou(det.xyxy, pred)
         if iou >= self.iou_thr:
             return 1.0 + iou
         # Distance matching only within a brand: sponsors sit a few pixels
@@ -177,7 +164,7 @@ class _PreviewStabilizer:
                 tr["box"] = preds[ti]
                 brand = tr["votes"].most_common(1)[0][0]
                 dup = any(f["votes"].most_common(1)[0][0] == brand
-                          and _iou(f["box"], tr["box"]) > 0.2 for f in fresh)
+                          and box_iou(f["box"], tr["box"]) > 0.2 for f in fresh)
                 if tr["missed"] > self.coast or dup:
                     continue
             survivors.append(tr)

@@ -21,9 +21,6 @@ and a reliable match clock respectively); the hooks remain explicit.
 """
 from __future__ import annotations
 
-from app.config import get_settings
-
-
 REFERENCE_SPOT_SECONDS = 30.0
 
 # Maps the frontend's placement labels (sent verbatim in the upload form) to
@@ -74,7 +71,6 @@ def price_logos(
     reference_spot_seconds: float = REFERENCE_SPOT_SECONDS,
 ) -> float:
     """Fill emvUsd on each logo in place; return placement multiplier used."""
-    get_settings()  # reserved for future toggles (prime-time, category)
     p_mult = placement_multiplier(placement_type)
     for logo in logos:
         emv = emv_for_logo(

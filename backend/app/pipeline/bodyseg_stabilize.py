@@ -33,18 +33,7 @@ import cv2
 import numpy as np
 
 from app.pipeline.bodyseg import GROUP_OF, _PART_BGR
-
-
-def _iou(a, b) -> float:
-    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
-    x2, y2 = min(a[2], b[2]), min(a[3], b[3])
-    iw, ih = max(0.0, x2 - x1), max(0.0, y2 - y1)
-    inter = iw * ih
-    if inter <= 0:
-        return 0.0
-    aa = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
-    ab = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
-    return float(inter / (aa + ab - inter + 1e-9))
+from app.pipeline.geometry import box_iou
 
 
 class DensePoseStabilizer:
@@ -102,7 +91,7 @@ class DensePoseStabilizer:
     def _assign(self, boxes):
         """Greedy IoU matching, best pairs first; one detection per track."""
         pairs = sorted(
-            ((_iou(b, t["box"]), di, ti)
+            ((box_iou(b, t["box"]), di, ti)
              for di, b in enumerate(boxes) for ti, t in enumerate(self._tracks)),
             reverse=True)
         md: dict[int, int] = {}
@@ -123,7 +112,7 @@ class DensePoseStabilizer:
         an opponent standing next to a Bradford player borrowed their label:
         the two boxes overlapped enough, and the opponent flashed into the
         overlay for a few frames in the middle of a ruck."""
-        pairs = sorted(((_iou(tr["box"], tb), ti, bi)
+        pairs = sorted(((box_iou(tr["box"], tb), ti, bi)
                         for ti, tr in enumerate(self._tracks)
                         for bi, tb in enumerate(target_boxes)), reverse=True)
         hit_tracks: set[int] = set()
@@ -145,7 +134,7 @@ class DensePoseStabilizer:
         w, h = b[2] - b[0], b[3] - b[1]
         if w <= 0 or h / w < self.min_aspect:
             return False
-        return not any(o is not tr and _iou(b, o["box"]) > self.max_overlap
+        return not any(o is not tr and box_iou(b, o["box"]) > self.max_overlap
                        for o in alive)
 
     def _decide(self, alive, gated: bool) -> None:

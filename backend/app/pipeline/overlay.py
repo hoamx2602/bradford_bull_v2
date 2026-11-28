@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 
 from app.pipeline.datatypes import Detection
-from app.pipeline.teamid.jersey import box_iou
+from app.pipeline.geometry import box_iou
 
 # Canny hysteresis on the 8-bit median thumbnail; the standard 1:3 ratio
 # (an algorithm constant, not a tuning knob).

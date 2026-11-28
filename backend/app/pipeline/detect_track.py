@@ -23,26 +23,13 @@ from app.config import (
 )
 from app.models_zoo import registry
 from app.pipeline.datatypes import Detection
+from app.pipeline.geometry import box_iou
 
 log = logging.getLogger("app.pipeline")
 
 # A backend yields these raw rows; LogoDetector turns them into Detections.
 # (class_id, raw_name, xyxy, confidence, track_id)  — track_id -1 = untracked.
 RawBox = tuple[int, str, tuple[float, float, float, float], float, int]
-
-
-def _iou(a, b) -> float:
-    ax1, ay1, ax2, ay2 = a
-    bx1, by1, bx2, by2 = b
-    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
-    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
-    iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
-    inter = iw * ih
-    if inter <= 0:
-        return 0.0
-    area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
-    area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
-    return inter / (area_a + area_b - inter + 1e-9)
 
 
 class _IoUTracker:
@@ -83,7 +70,7 @@ class _IoUTracker:
         pairs = []
         for di, box in enumerate(boxes):
             for ti, tr in enumerate(self._tracks):
-                iou = _iou(box, tr["box"])
+                iou = box_iou(box, tr["box"])
                 if iou >= self.iou_thr:
                     pairs.append((iou, di, ti))
         pairs.sort(reverse=True)

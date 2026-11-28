@@ -21,6 +21,7 @@ import cv2
 import numpy as np
 
 from app.pipeline.bodyseg import GROUP_COLOR_RGB, GROUP_LABEL
+from app.pipeline.geometry import box_iou
 
 log = logging.getLogger("app.pipeline")
 
@@ -125,21 +126,9 @@ def _pt_seg_dist(pts: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.linalg.norm(pts - proj, axis=1)
 
 
-def _iou(b1, b2) -> float:
-    xa, ya = max(b1[0], b2[0]), max(b1[1], b2[1])
-    xb, yb = min(b1[2], b2[2]), min(b1[3], b2[3])
-    iw, ih = max(0, xb - xa), max(0, yb - ya)
-    inter = iw * ih
-    if inter == 0:
-        return 0.0
-    a1 = (b1[2] - b1[0]) * (b1[3] - b1[1])
-    a2 = (b2[2] - b2[0]) * (b2[3] - b2[1])
-    return inter / (a1 + a2 - inter + 1e-6)
-
-
 def _match_poses(seg_boxes, pose_boxes, threshold=0.3):
     """One-to-one association; a tackle must not reuse one skeleton twice."""
-    pairs = sorted(((_iou(s, p), i, j) for i, s in enumerate(seg_boxes)
+    pairs = sorted(((box_iou(s, p), i, j) for i, s in enumerate(seg_boxes)
                     for j, p in enumerate(pose_boxes)), reverse=True)
     matches, used = {}, set()
     for score, i, j in pairs:
@@ -183,7 +172,7 @@ class PoseSmoother:
 
     def __call__(self, boxes: np.ndarray, kps: np.ndarray) -> np.ndarray:
         out = kps.copy()
-        pairs = sorted(((_iou(b, t["box"]), di, ti) for di, b in enumerate(boxes)
+        pairs = sorted(((box_iou(b, t["box"]), di, ti) for di, b in enumerate(boxes)
                         for ti, t in enumerate(self._tracks)), reverse=True)
         md: dict[int, int] = {}
         used: set[int] = set()

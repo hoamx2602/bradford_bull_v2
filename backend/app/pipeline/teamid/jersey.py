@@ -15,6 +15,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from app.pipeline.geometry import box_iou
+
 # Upper-body band of the bbox (skip head, stop before shorts). The FULL bbox
 # width is intentional: rugby shirts carry big white numbers in the centre of
 # the back, so centre-only sampling skews dark kits bright — sleeves and sides
@@ -54,17 +56,6 @@ def _skin_mask(region_bgr: np.ndarray) -> np.ndarray:
     # skin box. Preserve those kit colours instead of erasing the identity cue.
     sat = cv2.cvtColor(region_bgr, cv2.COLOR_BGR2HSV)[:, :, 1]
     return (cr >= 133) & (cr <= 173) & (cb >= 77) & (cb <= 127) & (sat < 140)
-
-
-def box_iou(b1, b2) -> float:
-    xa, ya = max(b1[0], b2[0]), max(b1[1], b2[1])
-    xb, yb = min(b1[2], b2[2]), min(b1[3], b2[3])
-    inter = max(0.0, xb - xa) * max(0.0, yb - ya)
-    if inter <= 0:
-        return 0.0
-    a1 = (b1[2] - b1[0]) * (b1[3] - b1[1])
-    a2 = (b2[2] - b2[0]) * (b2[3] - b2[1])
-    return float(inter / (a1 + a2 - inter + 1e-6))
 
 
 def boxes_contested(boxes, iou_thr: float = 0.40) -> list[bool]:

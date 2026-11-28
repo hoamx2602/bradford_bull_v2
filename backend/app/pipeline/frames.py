@@ -225,13 +225,6 @@ def _to_bgr(frame) -> np.ndarray:
     return frame.to_ndarray(format="bgr24")
 
 
-def iter_sampled_frames(
-    video_path: Path, meta: VideoMeta, sample_fps: float, deinterlace: bool = False
-) -> Iterator[tuple[float, np.ndarray]]:
-    """Functional wrapper around `FrameSampler` for callers that don't need `end_time`."""
-    yield from FrameSampler(video_path, sample_fps, deinterlace=deinterlace and meta.interlaced)
-
-
 def expected_sample_count(meta: VideoMeta, sample_fps: float) -> int:
     """Grid points 0, 1/fps, … strictly before the end of the video."""
     return max(1, math.ceil(meta.duration_seconds * max(0.1, sample_fps) - _EPS))

@@ -27,8 +27,9 @@ from app.models_zoo import registry
 from app.pipeline.teamid.bootstrap import _kmeans, _luminance, _otsu_threshold
 from app.pipeline.teamid.classifier import OTHER, TARGET, learn_weights
 from app.pipeline.teamid.features import color_feature, encode_crops_masked
+from app.pipeline.geometry import box_iou
 from app.pipeline.teamid.jersey import (
-    box_iou, box_trustworthy, get_jersey_region, jersey_quality,
+    box_trustworthy, get_jersey_region, jersey_quality,
 )
 
 log = logging.getLogger("app.teamid")
