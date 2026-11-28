@@ -9,7 +9,16 @@
 | `IMGSZ` | `1280` | model train ở 1280; hạ 960 đổi tốc độ lấy accuracy |
 | `CONF` | `0.25` | ngưỡng detect |
 | `VISIBILITY_FLOOR` | `0.02` | dưới ngưỡng không tính segment |
-| `MIN_SEGMENT_SECONDS` | `0.5` | flash ngắn hơn bị bỏ |
+| `SEGMENT_GAP_SECONDS` | `1.0` | khoảng vắng tối đa vẫn nối thành một segment |
+| `PTS_HOLE_SECONDS` / `PTS_HOLE_FORMATS` | `1.0` / `mpegts,hls` | nhảy timestamp dài hơn mức này trong các container này = mất nội dung, không tính giây |
+| `SAMPLE_MAX_HOLD_SECONDS` | `5.0` | một mẫu được tính tối đa chừng này giây; phần dư ghi ở `sampling.longHolds` |
+| `STRUCTURE_MAX_WAIT_SECONDS` | `120` | chặn treo, theo từng mẫu: quá thì dừng worker và tắt cut cho job |
+| `STRUCTURE_JOIN_TIMEOUT_SECONDS` | `300` | chờ worker xong sau analytics; quá thì bỏ mask |
+| `OVERLAY_MIN_STATIC_SECONDS` | `1.0` | logo phải đứng yên ở cùng chỗ ≥ mức này (giây màn hình) mới là graphic |
+| `DEINTERLACE` | `true` | bwdif cho nguồn interlaced (1080i50) |
+| `STRUCTURE_ENABLED` | `true` | structure pass: shot cut + mask graphic tĩnh |
+| `SHOT_DETECTION_ENABLED` / `SHOT_THRESHOLD` | `true` / `0.3` | TransNetV2 (`pip install -e ".[structure]"`) |
+| `OVERLAY_MASK_ENABLED` | `true` | tag logo trên scorebug/watermark là graphic |
 | `PREVIEW_MAX_FRAMES` | `1800` | cap render preview full-fps (~60–72s đầu) |
 | `ENABLE_POSE` | `true` | tắt để bỏ body zones (nhanh hơn) |
 | `ENABLE_BODYSEG` | `true` | overlay video body-part |

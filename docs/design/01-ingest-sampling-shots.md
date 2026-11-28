@@ -13,6 +13,7 @@
 >   1. Giữ 2 fps, nhưng đổi sang timestamp theo PTS và estimator theo **brand-presence**.
 >   2. Thêm một **"structure pass" rẻ** chạy trên thumbnail full-fps: TransNetV2 để tìm cut; **static-overlay mask** (đo: loại 331/359 FP ở vùng scorebug clip G và 355 FP graphic trên 5 clip, không xoá logo áo nào trong 16,257 detection); phân loại shot bằng SigLIP + linear probe; replay bằng wipe-template; OCR (Apple Vision) cho graphic động.
 >   3. Mỗi detection mang nhãn `context ∈ {live, replay, graphic, studio, ad}`. Báo cáo tách riêng từng loại, không trộn.
+> - **Trạng thái 2026-11-27.** C1, C2, C3, C4, C8 đã triển khai, review độc lập và đo lại ở §8: bias tổng exposure ở 2 fps từ +38 % xuống −4 % (phần còn lại do vote của tracker, 01b B1; từng brand trên clip 26 s vẫn lệch trung vị ~6 %), thời gian đúng trên 9 loại file thử, logo scorebug được tách khỏi EMV (pilot). Việc chưa làm: [01b](01b-ingest-backlog.md).
 > - **Chi phí.** Decode không phải nút thắt: 26 s video 1080p decode xong trong 0.5 s. Structure pass ước ~5–10 phút/trận trên M4 Pro. Effort khoảng 12–15 ngày công, cộng ~6 giờ label.
 
 ---
@@ -116,7 +117,7 @@ Luồng chính (`orchestrator.py:119-132`): mỗi frame mẫu đi qua logo detec
   | A | 9 | 6 (5) | 10 | README: 4 |
   | D | 4 | 3 (3) | 2 | – |
   | E | 8 | 8 (7) | 4 | README: ~7 |
-  | G | 5 | 9 (6) | 24 | **≈ 13** (README: ~15) |
+  | G | 5 | 9 (6) | 24 | **≈ 13** (README: ~15); đếm lại 2026-11-27: 6 hard + 1 dissolve, xem §8.3 |
   | H | 0 | 0 | 0 | 0 |
 
   Trên G, rule team bắt khoảng 5/13, vì các cut cận cảnh trắng → trắng có histogram giống nhau. Ở 2 fps nó thêm 3 "cut" giả do pan nhanh. scdet thì báo dư vì blur và pan.
@@ -338,7 +339,7 @@ video ─► PyAV decode (thread AUTO, PTS) ─► thumbnails 48×27 & 160×90 @
 - Segment chỉ dùng cho mô tả: run cấp brand, bắc gap ≤ 1.0 s (theo giây, không theo Δt), **cắt ở shot boundary**. Không dùng track ID.
 - Mọi ngưỡng "tối thiểu" phát biểu theo **số mẫu**, ghi rõ fps trong báo cáo.
 - Báo **khoảng tin cậy** cấp brand bằng block-bootstrap theo shot (khoảng 1,000 lần, vài giây CPU).
-- E1 cho thấy bias −0.1 %, wAPE 5.3 % trên 130 s; doc 03 có HMM làm phiên bản nâng cao.
+- E1 cho thấy bias −0.1 %, wAPE 5.3 % trên 130 s cho estimator union *không* có brand vote của tracker; bản ship (có vote) đo −4.0 %, xem §8.2. Doc 03 có HMM làm phiên bản nâng cao.
 
 **C3. Static-overlay mask (guard #1 của team-filter v3). Effort khoảng 2 ngày.**
 
@@ -460,6 +461,156 @@ video ─► PyAV decode (thread AUTO, PTS) ─► thumbnails 48×27 & 160×90 @
 | 9–10 | Kiểm thử chéo broadcaster: lấy 1 trận Sky/BBC hoặc SL+ (25/50 fps), tạo profile, chạy E1–E4 | Doc 09 (framework đánh giá) |
 | 11 | C9 hợp nhất decode (tuỳ chọn) | Không |
 | 12 | Đóng băng, viết phần dissertation | – |
+
+---
+
+## 8. Đã triển khai và đo lại (2026-11-27)
+
+Nhánh `feat/ingest-sampling-structure`. Script đo: `bradford_bulls_research/notes/2026-11-27-doc01-ingest-measurements/` (README liệt kê từng script). Dữ liệu: `bradford_bulls_data/results/doc01_ingest_2026-11-27/`. Vẫn 5 clip held-out A, D, E, G, H (130 s, ngoài M01–M08), detector `rfdetr_matchsplit_r896`. Toàn bộ §8 đã được một agent review độc lập; các số dưới đây là bản **sau** khi sửa theo review (§8.8).
+
+### 8.1 Thành phần đã làm
+
+| Thành phần | Code | Trạng thái |
+|---|---|---|
+| C1 thời gian | `ingest.py` (PyAV: duration theo stream, cảnh báo khi `nb_frames` lệch, interlaced nếu có frame mang cờ trong 30 frame ở đầu hoặc giữa file); `frames.py` (`PtsClock`: đồng hồ đơn điệu; PTS thiếu → nối tiếp và neo lại khi PTS thật xuất hiện; lùi > `PTS_RESET_SECONDS` → rebase, lùi nhỏ → kẹp, không dời đồng hồ; `FrameSampler`: frame có PTS gần lưới k/fps nhất, deinterlace `bwdif`; `sample_durations`: dt thật trừ "lỗ", tối đa `SAMPLE_MAX_HOLD_SECONDS` = 5 s mỗi mẫu) | Xong. Lỗ chỉ ghi nhận ở MPEG-TS/HLS khi nhảy > 1 s; **upload hiện chỉ nhận .mp4/.mov/.avi/.mkv nên đường này chưa dùng tới**. Ở MP4/MKV khoảng trống = hình đang giữ, chặn ở 5 s; phần dư ghi trong `sampling.longHolds` [SL: chính sách, chưa đo trên bản ghi stream thật, 01b B20] |
+| C2 estimator | `exposure.py`: screen time = Σ dt_i theo brand (union), segment theo brand, nối khoảng vắng ≤ `SEGMENT_GAP_SECONDS` = 1 s, cắt ở cut; bỏ `MIN_SEGMENT_SECONDS` | Xong. Trọng số 0.5/1.0/1.2 giữ nguyên (doc 07). CI để doc 07 làm (01b B9) |
+| C3 mask graphic | `overlay.py` + `structure.py`: mask trên thumbnail xám 160×90 ở 2 fps, cửa sổ 120 s, bước 10 s; tag `context="graphic"` khi ≥ 50 % box trong mask **và** box cùng chỗ (IoU ≥ 0.7) cộng lại ≥ `OVERLAY_MIN_STATIC_SECONDS` = 1 s màn hình | Xong. Tag trên **mọi** detection, kể cả cái team filter đã loại; kết quả ở `broadcastGraphics`, không vào EMV, trừ khỏi body zone |
+| C4 shot cut | `shots.py` (TransNetV2 streaming, test khoá tương đương windowing upstream với n = 1, 24, 49, 50, 51, 137) + `structure.py` (thread nền, CPU; model nạp ở main thread). Ở mỗi cut: reset `_IoUTracker` và vote team | Xong. Ngưỡng 0.3. Chờ tối đa `STRUCTURE_MAX_WAIT_SECONDS` (120 s) mỗi mẫu, quá thì tắt cut cho job và ghi `structure.error` |
+| C8 độ nét | `sharpness.py`: `f_sharp` = Laplacian-var trên crop 64×32; lưu trong facts (`sharp`) | Xong, chỉ ghi lại, chưa vào VQS |
+| An toàn | Lỗi ở pass 0 không làm hỏng job (`finish_structure`); thread dừng khi job lỗi; trạng thái torch toàn cục (seed, deterministic, cuDNN, env MPS) được trả lại sau khi nạp TransNetV2 | Xong, có test |
+| Sửa tài liệu | `docs/12` (grab), `docs/03`, `docs/05`, `docs/09`, `.env.example`, `backend/README.md` | Xong |
+| C5, C6, C7, C9 | — | Chưa làm, xem [01b](01b-ingest-backlog.md) |
+
+### 8.2 E1: bất biến theo fps [ĐO-DA]
+
+Chuẩn là cùng pipeline ở 30 fps ("chân lý của detector", không phải của người). Mỗi fps chạy mọi phase qua đúng `_IoUTracker` (vote brand), `visibility.annotate` và aggregate; `dt` = bước cố định, nên E1 kiểm estimator, không kiểm `FrameSampler` (đó là E5). "Cũ" là `exposure.py` của `main`; "mới" là nhánh này (có cut và mask). Brand có ≥ 2 s trong lần chạy 30 fps của chính phương pháp (16 brand).
+
+| fps | Cũ: total bias / wAPE | Cũ: quality bias / wAPE | **Mới: total bias / wAPE** | Mới: quality bias / wAPE |
+|---|---|---|---|---|
+| 10 | +3.0 % / 12.2 % | +3.0 % / 14.2 % | **−0.3 % / 3.0 %** | −0.2 % / 4.2 % |
+| 5 | −6.0 % / 17.9 % | −11.0 % / 24.2 % | **−2.6 % / 5.6 %** | −2.4 % / 7.1 % |
+| 3 | −10.6 % / 23.3 % | −10.5 % / 26.6 % | **−4.4 % / 7.7 %** | −2.7 % / 10.5 % |
+| **2** | **+38.0 % / 39.4 %** | +19.7 % / 30.0 % | **−4.0 % / 11.0 %** | −1.1 % / 14.8 % |
+| 1 | +33.5 % / 39.6 % | +51.4 % / 55.7 % | **−3.5 % / 15.9 %** | +3.3 % / 23.2 % |
+
+- **Bias gộp:** −4.0 % ở 2 fps, CI 95 % bootstrap theo clip [−9.4 %, −1.1 %]; 1 fps −3.5 % [−8.6, −0.4]; 3 fps −4.4 % [−9.2, −1.2]. Chỉ 5 clip, nên CI rộng.
+- **Bias gộp giữa 1/2/3 fps lệch nhau 0.9 điểm %, nhưng từng brand thì không** (`e1_v2.py`, một lần chạy thật = phase 0, 16 brand, clip 26 s):
+
+  | So sánh, theo brand | Trung vị | p90 | Max |
+  |---|---|---|---|
+  | \|2 fps − 30 fps\| / 30 fps | 6.2 % | 20.0 % | 34.2 % |
+  | \|1 fps − 2 fps\| | 18.7 % | 35.0 % | 44.6 % |
+  | \|2 fps − 3 fps\| | 6.0 % | 19.1 % | 22.8 % |
+
+  Phần lớn có lẽ là sai số ngẫu nhiên của việc lấy mẫu trên 26 s, nên sẽ nhỏ hơn nhiều trên trận 80 phút [SL: giả định, chưa tách được ngẫu nhiên và hệ thống theo brand; 01b B2]. Phần −4 % là **hệ thống**, không giảm theo độ dài.
+- **Brand lọt ngoài tập ≥ 2 s:** ở 2 fps 11.5 s (10.7 % của 108 s) so với 9.8 s ở 30 fps; tập brand chọn theo 30 fps nên wAPE trên bỏ qua phần này.
+- **Phần −4 % là do brand vote của `_IoUTracker`.** Ablation ở 2 fps (`e1_diag.py`):
+
+  | Biến thể (2 fps) | bias | wAPE |
+  |---|---|---|
+  | Mới đầy đủ (vote, floor, cut, mask) | −4.0 % | 11.0 % |
+  | Bỏ vote | **+0.0 %** | 7.1 % |
+  | Bỏ floor 0.02 | −0.9 % | 6.8 % |
+  | Bỏ vote, bỏ floor | +0.2 % | 6.1 % |
+  | Bỏ vote, floor, cut, mask (= estimator union của §2) | −0.1 % | 5.8 % |
+
+  Đổi `max_age` sang giây (1.0 / 1.5 / 3.0 s) hay hạ IoU 0.2 → 0.1 không đổi được bias (−3.9 % đến −4.8 %, `e1_tracker.py`): ở 30 fps box gần như đứng yên giữa hai frame nên track dài, ở 2 fps box dịch xa nên IoU không nối được. Quyết bỏ hay giữ vote cần nhãn brand của người (01b B1).
+
+### 8.3 E2: shot boundary [ĐO-DA]
+
+Nhãn: gán bằng cặp frame trước/sau cho mọi ứng viên (TransNetV2 p > 0.02 và 14 đỉnh frame-diff mỗi clip), cộng contact sheet 5 fps. **Một người gán (chính agent làm code), chỉ trên ứng viên**; cut mà cả hai nguồn đều sót không có trong nhãn. Tổng: 13 hard cut, 7 chuyển cảnh dần (dissolve, wipe logo Super League vào/ra replay). Clip H không có cut.
+
+| Phương pháp | Hard cut | Dần | Cut giả | Precision (hard + dần) | F1 hard |
+|---|---|---|---|---|---|
+| TransNetV2, ngưỡng 0.5 (mặc định upstream) | 11/13 | 6/7 | 1 | 0.94 | 0.89 |
+| **TransNetV2, ngưỡng 0.3 (chọn)** | **12/13** | **7/7** | **1** | **0.95** | **0.94** |
+| TransNetV2, ngưỡng 0.1 | 12/13 | 7/7 | 7 | 0.73 | 0.82 |
+| Rule cũ của team tracker @30 fps | 11/13 | 4/7 | 9 | 0.62 | 0.72 |
+| Rule cũ @2 fps (dung sai ±1 s) | 13/13 | 6/7 | 7 | 0.73 | 0.84 |
+
+- Ngưỡng 0.3 chọn trên chính tập này; 12/13 có CI 95 % khoảng [0.64, 0.99]. **Kết luận: TransNetV2 tốt hơn rule cũ rõ rệt (ít cut giả hơn 6–8 lần), còn ngưỡng F1 ≥ 0.95 của §5 thì chưa kết luận được.** Precision tính chung hard + dần.
+- Cut bị sót: G 2.33 s (p = 0.04, đổi góc máy, cùng màu áo trắng). Cut giả: D 4.43 s.
+- **Hiệu chỉnh W3:** clip G có 6 hard cut + 1 dissolve, không phải "≈ 13" (contact sheet 3 fps đếm nhầm cả pan nhanh).
+- Tốc độ: TransNetV2 không chạy được trên MPS (BatchNorm3d không có kernel MPS, crash). CPU M4 Pro ~150 frame/s. Chạy 15 fps nhanh gấp đôi nhưng mất 1 hard cut, thêm 1 cut giả, nên giữ native fps.
+
+### 8.4 E4: mask graphic tĩnh — pilot [ĐO-DA]
+
+Đo lại sau khi đổi điều kiện "đứng yên" sang **giây** (`e4_v2.py`), ở 30 fps và ở 2 fps (trung bình mọi phase):
+
+| Clip | Detection / phase (30 → 2 fps) | Trong mask (30 / 2 fps) | **Tag graphic (30 / 2 fps)** | Ở đâu |
+|---|---|---|---|---|
+| G | 4,019 → 268 | 343 / 22.9 | **323 / 21.7** | badge St Helens trên scorebug (top_notch, mcp, klg) |
+| A | 1,404 → 94 | 23 / 1.5 | **0 / 0** | — |
+| D, E, H | 10,978 → 732 | 2 / 0.1 | 0 / 0 | — |
+
+- **Không còn phụ thuộc fps:** tỉ lệ tag *trong số detection nằm trong mask* ở G là 94 % ở 30 fps và 95 % ở 2 fps. Mẫu số này bỏ qua detection scorebug mà mask không phủ; so với cả vùng scorebug (~340 detection badge ở 30 fps, đếm bằng mắt ở vòng đầu) thì 323/340 ≈ 95 %. Trước khi sửa, điều kiện đếm theo số mẫu (≥ 3) cho 15 tag ở A ở 30 fps nhưng 0 ở 2 fps.
+- **Watermark "BULLS TV" ở A giờ không được tag ở fps nào.** Các nhầm lẫn trên watermark chỉ cộng lại ~0.75 s / 26 s (~1.5 detection ở 2 fps), dưới ngưỡng 1 s. Hạ ngưỡng sẽ tag nhầm logo áo thật nằm dưới watermark (thấy rõ trên crop của clip A). Nhầm lẫn này đi vào EMV nhưng nhỏ; xem 01b B13.
+- **Độ chính xác:** 24/24 crop lấy đều từ các detection bị tag đều là graphic. 0/24 chỉ cho cận trên 95 % ≈ 12 % số detection bị tag là nhầm, tức ≤ 0.2 % tổng detection. Đây là **pilot**: một đài (BullsTV), clip 26 s nên cửa sổ 120 s chưa bao giờ trượt, chưa có audit 300 + 300 của §5. **Chưa nghiệm thu E4.**
+
+### 8.5 E5: thời gian và metadata [ĐO-DA]
+
+File thử tạo từ clip H bằng ffmpeg (`e5_v2.py`). "Nội dung" là số giây có hình thật; Σdt là tổng thời gian các mẫu đại diện.
+
+| File | Nội dung | Cũ: duration / Σdt sai | **Mới: duration / số mẫu / Σdt sai** | Khoảng cách mẫu (std / max) | Lỗ |
+|---|---|---|---|---|---|
+| CFR 25 fps | 26.08 s | 26.08 / **+5.4 %** | 26.08 / 53 / **0.00 %** | 0.020 / 0.52 s | 0 |
+| CFR 50 fps | 26.00 s | 26.00 / 0.0 % | 26.00 / 52 / 0.00 % | 0 / 0.50 s | 0 |
+| 29.97 fps | 26.03 s | 26.03 / −0.1 % | 26.03 / 53 / 0.00 % | 0.005 / 0.50 s | 0 |
+| 1080i25 (tff) | 26.00 s | 26.00 / **+5.8 %** | 26.00 / 52 / 0.00 %, deinterlace | 0.020 / 0.52 s | 0 |
+| VFR, bỏ ngẫu nhiên 20 % frame (MP4) | 26.00 s | 26.03 / +1.9 % | 26.00 / 52 / 0.00 % | 0.024 / 0.57 s | 0 |
+| MP4, hình đứng 3 s (5–8 s) | 26.00 s | 26.00 / +1.9 % | 26.00 / 47 / 0.00 % | 0.375 / 3.07 s | 0 |
+| MPEG-TS, mất 5 s nội dung | 21.00 s | 25.93 / 0.0 %, nhưng timestamp sau lỗ sai 5 s | 25.93 / 44 / **0.00 %** | 0.678 / 4.97 s | 1 |
+| MPEG-TS, PTS reset ở 13 s | 26.00 s | 13.00 / 0.0 % | probe 13.00; sampler 26.00 / 52 / 0.00 % | 0 / 0.50 s | 0 (1 rebase) |
+| clip_005 (edit list) | 6.00 s | **7.53 (+25.6 %)** / 0.0 % | 6.03 / 12 / 0.00 % | 0 / 0.50 s | 0 |
+
+- Σdt = 0.00 % một phần là theo định nghĩa (tổng các khoảng = độ dài timeline trừ lỗ). Cái E5 thật sự kiểm là: số mẫu = ⌈2·T⌉, khoảng cách mẫu đúng 0.5 s khi nguồn đều, lỗ TS bị trừ, PTS reset được nối, và MP4 giữ hình được tính.
+- Với file PTS reset, `probe` vẫn báo 13 s (duration của container); kết quả cuối dùng `end_time` của sampler (26 s). Với file TS mất 5 s, `videoDurationSeconds` báo 25.93 s (độ dài timeline) dù chỉ có 21 s hình; số giây hở nằm ở `sampling.holeSeconds`.
+- Hai file TS chỉ kiểm được bằng script: upload hiện không nhận `.ts`. Bản ghi stream thường được remux sang MP4/MKV, khi đó khoảng hở được coi là hình giữ và bị chặn ở 5 s mỗi mẫu.
+- bwdif trên 25i: combing 4.62 → 1.15, sampling 1.2 → 1.3 s / 26 s video. Tác động lên recall **chưa đo** (01b B8).
+
+### 8.6 Chi phí và tác động lên số báo cáo [ĐO-DA]
+
+- **Thời gian chạy** (orchestrator thật, DB tạm, clip G 1080p, team filter bật, tắt video overlay; 2 lần mỗi cấu hình): 42.8–43.0 s không có structure pass, 44.3–44.5 s có (+3.5 %). Pass 0 tự nó 8.6–9.3 s nhưng chạy song song trên CPU. Analytics không phải chờ ở clip này; trên trận đầy đủ hoặc máy CUDA (analytics nhanh hơn, TransNetV2 vẫn CPU) thì chưa biết [SL, 01b B2].
+- **Graphic:** trên G, 21 detection Top Notch trên scorebug (10.5 s) giờ nằm ở `broadcastGraphics`. Trước khi sửa thứ tự (tag sau team filter) chỉ có 11.
+- **Số báo cáo đổi thế nào** (`emv_before_after.py`, 2 fps, phase 0 = đúng các frame production lấy):
+
+  | Clip | Giây cũ → mới | EMV (∝ quality) |
+  |---|---|---|
+  | A | 8.0 → 7.5 (−6 %) | −3 % |
+  | D | 0 → 0 (floor 0.02 bỏ hết) | — |
+  | E | 24.5 → 24.0 (−2 %) | +12 % |
+  | G | 57.5 → 45.0 (−22 %) | +20 % |
+  | H | 63.0 → 38.5 (−39 %) | −11 % |
+  | **Tổng** | **153.0 → 115.0 (−25 %)** | **+7 %** |
+
+  Giây giảm vì không còn cộng trùng khi nhiều cầu thủ cùng mang một sponsor. EMV có thể **tăng** vì segment cấp brand dài hơn nên nhiều segment rơi vào bậc trọng số 1.0/1.2 thay vì 0.5. Báo cáo gửi khách ngày 2026-10-28 sẽ không khớp số mới; trọng số bậc thang là việc của doc 07.
+
+### 8.7 So với ngưỡng chấp nhận ở §5
+
+| ID | Ngưỡng | Kết quả | Đạt? |
+|---|---|---|---|
+| E1 | \|bias\| ≤ 2 % ở 2 fps | −4.0 %, CI [−9.4, −1.1] (vote của tracker; không vote: 0.0 %) | Chưa, chờ 01b B1 |
+| E1 | 1/2/3 fps lệch nhau ≤ 3 % | Bias gộp: 0.9 điểm %. Từng brand trên 26 s: trung vị 6–19 % | Đạt cho gộp; **chưa** cho từng brand |
+| E1 | wAPE ≤ 5 % trên 10 phút full match | Chưa đo (01b B2) | — |
+| E2 | F1 hard ≥ 0.95; recall dần ≥ 0.8 | 0.94 (CI rộng); 7/7 | Chưa kết luận; đạt (nhãn một người) |
+| E4 | Recall FP graphic ≥ 90 %; nhầm logo áo ≤ 0.5 % | Scorebug G ≈ 95 % (323/340 ở 30 fps); watermark A 0 %; nhầm: 0/24 crop | Pilot, chưa nghiệm thu |
+| E5 | Sai số ≤ 0.5 %; 2.000 ± 0.01 mẫu/s | Đạt trên 7 file tổng hợp mà upload nhận được (MP4); 2 file TS (lỗ, PTS reset) đúng nhưng chưa upload được | Đạt (file tổng hợp, MP4) |
+| E3, E6, E7 | — | Chưa làm (C5, C7, C8 calibrate) | — |
+
+### 8.8 Review độc lập (2026-11-27)
+
+Một agent đóng vai chuyên gia video analytics review toàn bộ code và số đo. Đã sửa: tag graphic trên cả detection bị team filter loại; điều kiện "đứng yên" theo giây; nạp TransNetV2 ở main thread và trả lại cả cờ cuDNN, `warn_only`; giới hạn thời gian chờ; xử lý PTS thiếu/lùi/lỗ; tìm cùng-chỗ bằng bisect; bọc hậu xử lý pass 0; guard body zone; không chạy thread khi tắt cả hai phần; lưới thumbnail theo `floor`; đưa hằng số vào `Settings`; thêm test (windowing TransNetV2, start_time ≠ 0, B-frame libx264, đường bwdif, PTS clock, chờ quá hạn, thứ tự tag); đính chính các nhận định quá tay (bias −0.1 % trong docstring, E1 "≤ 3 %", E4 "đạt", E2 "gần đạt", nguyên nhân +38 % trong docs/05). Phần chưa sửa được đưa vào 01b.
+
+Vòng 2 (cùng ngày) sửa thêm: chặn thời gian mỗi mẫu ở 5 s cho mọi container (`sampling.longHolds`); dừng worker khi quá hạn chờ và `join` có timeout; PTS lùi nhỏ chỉ bị kẹp, không dời đồng hồ; neo đồng hồ khi PTS xuất hiện sau các frame không có PTS; dò interlace ở đầu và giữa file; đính chính mẫu số của E4 và phạm vi của E5. Reviewer kết luận: sẵn sàng commit sau các sửa này.
+
+### 8.9 Việc tiếp theo
+
+Danh sách đầy đủ việc chưa làm, lý do và điều kiện xong: [01b-ingest-backlog.md](01b-ingest-backlog.md).
+
+1. 01b B1: nhãn brand của người để quyết brand vote, rồi chạy lại E1.
+2. 01b B2: một trận full match trên Mac: E1 10 phút, thời gian pass 0 trên 93 phút, mask với cửa sổ 120 s thật.
+3. 01b B3: người thứ hai gán nhãn cut; chọn ngưỡng và chấm trên hai nửa khác nhau.
+4. C5/C6/C7 khi có nhãn, wipe mẫu và chính sách của club.
 
 ---
 

@@ -73,9 +73,13 @@ Chi phí gần như tuyến tính theo **số frame lấy mẫu** = `thời lư�
 Giảm `--fps` xuống 1.0 sẽ giảm gần một nửa thời gian. Với report theo **vị trí**
 (chia tỉ lệ giữa các zone) thì 1–2 fps đã đủ ổn định; đừng lấy hết frame.
 
-Frame sampling dùng `cap.grab()` cho các frame **không** lấy mẫu và chỉ
-`retrieve()` frame thật sự cần — ở 2fps trên video 30fps điều này bỏ qua ~93 %
-công decode.
+Frame sampling (PyAV) vẫn decode **mọi** frame (H.264 không bỏ qua được), chỉ
+chuyển màu frame được lấy mẫu. Decode chiếm < 2 % thời gian job: ~50× real time
+ở 1080p trên M4 Pro (doc thiết kế 01, W8). Cách cũ `cap.grab()` cũng decode đủ,
+không "bỏ qua 93 % công decode" như bản trước của tài liệu này ghi.
+
+Mỗi job có thêm **structure pass** (shot cut + mask graphic tĩnh) chạy song song
+trên CPU; trên clip 26 s nó cộng thêm ~1.6 s vào tổng thời gian.
 
 ---
 

@@ -22,14 +22,31 @@ giữa màn hình điểm cao) · detection confidence · OBB orientation penalt
 
 ### Tầng 2 — Exposure (per brand)
 
-Detections (đã qua **team filter**) gộp thành **segments** liên tục:
+Đơn vị đếm là **frame mẫu có brand**, không phải track ID (doc thiết kế 01, C2).
+Chỉ dùng detection đã qua **team filter**, `context = "live"`, và visibility > floor:
 
 ```
-Quality Exposure (giây) = Σ segment: duration × avg_visibility × duration_weight
+Screen time (totalExposureSeconds) = Σ_i dt_i            (frame i có brand)
+Quality Exposure (giây)            = Σ segment: duration_weight(presence) × Σ_i dt_i × vis_i
 ```
 
-- `MIN_SEGMENT_SECONDS=0.5` — flash ngắn hơn không tính.
-- Track-id từ ByteTrack giúp nối các detection cùng một logo instance.
+- `dt_i` = khoảng PTS thật tới mẫu kế tiếp (0.5 s ở 2 fps; không giả định 1/fps).
+- `vis_i` = visibility lớn nhất của brand trong frame i. Hai cầu thủ cùng mang
+  một sponsor trong một frame chỉ tính **một lần**.
+- Segment = chuỗi frame liên tiếp của brand, nối qua khoảng vắng ≤
+  `SEGMENT_GAP_SECONDS` (1.0 s, tính bằng giây chứ không bằng số mẫu) và
+  **cắt ở shot cut**. Thời gian vắng không được cộng.
+- Bản cũ lệch +38 % ở 2 fps so với 30 fps. Nguyên nhân chính là cộng giây theo
+  **từng track** (track vỡ → mỗi mảnh cộng thêm một khoảng dt), cộng với
+  `MIN_SEGMENT_SECONDS = 0.5` cắt mạnh bản 30 fps làm chuẩn (ở 2 fps nó không lọc
+  gì). Bản mới bỏ cả hai: lệch −4.0 % ở 2 fps, phần còn lại do brand vote của
+  tracker (doc 01 §8.2, 01b B1).
+- **Số báo cáo đổi:** trên 5 clip ở 2 fps, tổng giây giảm 25 % (153 → 115 s) còn
+  EMV tăng 7 %, theo clip từ −11 % đến +20 %: segment cấp brand dài hơn nên rơi
+  vào bậc trọng số 1.0/1.2 nhiều hơn (doc 01 §8.6). Báo cáo trước 2026-11-27
+  không so trực tiếp được với báo cáo mới.
+- Logo trên scorebug/watermark (`context = "graphic"`) nằm ở
+  `broadcastGraphics` của kết quả, không vào EMV.
 
 ### Tầng 3 — EMV
 
