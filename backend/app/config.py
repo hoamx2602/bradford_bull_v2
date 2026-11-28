@@ -66,6 +66,16 @@ def resolve_repo_path(p: str) -> str:
     return str(path)
 
 
+def short_model_path(path: str) -> str:
+    """Checkpoint path relative to the models dir when inside it, else
+    `<run folder>/<file>`, so reports never carry a user's absolute path."""
+    p = Path(path)
+    try:
+        return p.resolve().relative_to(MODELS_DIR.resolve()).as_posix()
+    except ValueError:
+        return f"{p.parent.name}/{p.name}" if p.parent.name else p.name
+
+
 def resolve_weights(name: str) -> str:
     """Stock ultralytics weights: an existing path wins, then WEIGHTS_DIR/<name>;
     otherwise the bare name is returned so ultralytics downloads it."""
@@ -138,34 +148,32 @@ class Settings(BaseSettings):
     queue_backend: str = "inprocess"
     worker_concurrency: int = 1
 
-    # ── Logo detector backend ───────────────────────────────────────────
     # ── Models ───────────────────────────────────────────────────────────
-    # Logo detector backend: "yolo" = fine-tuned YOLO26m (ultralytics, built-in
-    # ByteTrack), "rfdetr" = RF-DETR .pth checkpoint (no NMS; tracking added via
-    # supervision.ByteTrack). Swap with LOGO_BACKEND=rfdetr.
-    logo_backend: str = "yolo"
-    model_path: str = ""            # filled by _default_logo_model() if empty
-    # RF-DETR weights + variant (only used when logo_backend=rfdetr). The .pth
-    # has no class names baked in, so brands come from RFDETR_CLASS_NAMES below
-    # (must match the training class order). resolution=0 -> use the variant's
-    # native size (don't override; RF-DETR has an interpolation bug otherwise).
+    # Logo detector backend: "rfdetr" = the pinned production RF-DETR checkpoint
+    # (match split, doc 02); "yolo" = legacy YOLO26m (ultralytics 8.3.40 only,
+    # not validated on the match split) kept as a fallback.
+    logo_backend: str = "rfdetr"
+    model_path: str = ""            # YOLO weights; filled by _default_logo_model() if empty
+    # RF-DETR weights (only used when logo_backend=rfdetr). The .pth has no
+    # class names baked in; they come from the run's training_config.json
+    # (see rfdetr_class_names_source below).
     rfdetr_model_path: str = ""     # filled by _default_rfdetr_model() if empty
     #   Relative paths resolve against the repo root, so one .env value works on
     #   Windows and macOS, e.g. runs/rfdetr_matchsplit_r896/checkpoint_best_ema.pth
-    rfdetr_variant: str = "large"   # large | 2xlarge | base | nano | small | medium | auto
+    rfdetr_variant: str = "auto"    # auto | nano | small | medium | base | large | 2xlarge
     #   auto = read the variant from the run's training_config.json
     rfdetr_resolution: int = 0      # 0 = training resolution from training_config.json
     #   when present (e.g. 896 for rfdetr_matchsplit_r896), else the variant default
     # Where brand names for RF-DETR class ids come from:
     #   auto   = the run's training_config.json class_names when present, else
-    #            RFDETR_CLASS_NAMES + rfdetr_class_offset (legacy behaviour)
-    #   config = always RFDETR_CLASS_NAMES + rfdetr_class_offset
+    #            RFDETR_CLASS_NAMES + rfdetr_class_offset (legacy runs only)
+    #   config = RFDETR_CLASS_NAMES + rfdetr_class_offset; refused when the run
+    #            has its own class names (the legacy order mislabels brands)
     rfdetr_class_names_source: str = "auto"
     # RF-DETR confidence floor — SEPARATE from `conf` (which is tuned for YOLO).
-    # DETR sigmoid-focal scores run much lower than YOLO's; real logos score
-    # ~0.1-0.3. 0.10 maximises recall but lets weak, flickery boxes through
-    # (false hits on opponent kit + rapid brand-flipping); 0.20 is a calmer
-    # precision/recall balance. Lower toward 0.10 if real logos get missed.
+    # Doc 02 §8.2 (2026-11-28): on the 5 verification clips, 0.35 changed the
+    # reported numbers by 0 % (team filter on) to -1 % (off), so 0.20 stays
+    # until an audited test set and a full match decide it (02b L2, L13).
     rfdetr_conf: float = 0.20
     # category_id of the FIRST brand in the model's output. The training COCO had
     # id 0 = 'logos' placeholder and brands at 1..17, so predicted class_id is
@@ -385,7 +393,7 @@ BRAND_DISPLAY: dict[str, str] = {
     "mna_cladding": "MNA Cladding",
     "mna_support_service": "MNA Support Services",
     "paints_lacquers": "Paints & Lacquers",
-    "romatica": "Romatica",
+    "romantica": "Romantica",
     "top_notch": "Top Notch",
 }
 
@@ -403,6 +411,14 @@ SPONSOR_DISPLAY: dict[str, str] = {
 
 _KIT_SUFFIX = re.compile(r"_(home|away|alt|third)$")
 
+# Spellings that older datasets, the legacy class list or seeded settings used
+# for the same sponsor; normalize_class maps them onto one key.
+BRAND_ALIASES: dict[str, str] = {
+    "acs_group": "asc_group",
+    "romatica": "romantica",
+    "mna_support": "mna_support_service",
+}
+
 
 def normalize_class(raw_name: str) -> str:
     """Canonical brand key: lowercase, kit suffix stripped.
@@ -410,7 +426,8 @@ def normalize_class(raw_name: str) -> str:
     `aon_home` and `aon_away` both collapse to `aon` so a brand's exposure is
     aggregated across kits.
     """
-    return _KIT_SUFFIX.sub("", raw_name.strip().lower())
+    key = _KIT_SUFFIX.sub("", raw_name.strip().lower())
+    return BRAND_ALIASES.get(key, key)
 
 
 def display_name(raw_name: str) -> str:

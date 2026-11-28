@@ -64,7 +64,7 @@ Mỗi logo detection được gán (qua YOLO11-pose keypoints, `bodyzones.py`) v
 
 | Nhóm | Slot | Sponsor hiện tại (Away kit) |
 |---|---|---|
-| Ngực | `chest-center` · `chest-l` · `chest-r` | **Floor Tonic** (main) · Romatica/Ellgren · Bartercard |
+| Ngực | `chest-center` · `chest-l` · `chest-r` | **Floor Tonic** (main) · Romantica/Ellgren · Bartercard |
 | Vai/tay | `shoulder-l/r` · `sleeve-l/r` | MNA Cladding / MNA Support |
 | Lưng | `back-top` · `back-center` · `back-lower` | MCP/Fairway · **ACS Group** |
 | Bụng | `abdomen` | — |

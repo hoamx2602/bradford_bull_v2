@@ -91,6 +91,17 @@ export interface AnalysisResult {
   // Logos on static broadcast graphics (scorebug, watermark): reported apart
   // from kit exposure, never priced.
   broadcastGraphics?: BroadcastGraphicBrand[]
+  // Which detector produced this analysis (weights, threshold, class map).
+  detector?: {
+    backend: string
+    checkpoint: string
+    sha256: string | null
+    confThreshold: number
+    classNames: string[]
+    variant?: string
+    resolution?: number | null
+    imgsz?: number
+  }
 }
 
 export interface BroadcastGraphicBrand {

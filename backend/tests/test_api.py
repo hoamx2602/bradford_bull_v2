@@ -1,8 +1,8 @@
 """End-to-end HTTP smoke test: upload -> poll -> fetch result.
 
 Uses a tiny synthetic video (no logos) so it exercises the full job lifecycle
-and response contracts without depending on detection content. The real YOLO
-model still loads, so this test is slower than the unit tests.
+and response contracts without depending on detection content. The logo
+detector is stubbed: tests must not load weights from the data root (CLAUDE.md §5).
 """
 from __future__ import annotations
 
@@ -14,10 +14,34 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 
 
+class _StubDetector:
+    """No logos; stands in for LogoDetector so no checkpoint is loaded."""
+
+    def reset_tracker(self) -> None:
+        pass
+
+    def infer(self, frame, t):
+        return []
+
+    def detect_boxes(self, frame, t, imgsz=None):
+        return []
+
+    def provenance(self) -> dict:
+        return {"backend": "stub", "checkpoint": "stub", "sha256": None,
+                "confThreshold": 0.2, "classNames": []}
+
+
 @pytest.fixture(scope="module")
 def client():
+    from app.models_zoo import registry
+    from app.pipeline import detect_track
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(detect_track, "LogoDetector", _StubDetector)
+    mp.setattr(registry, "checkpoint_sha256", lambda path: None)  # /health: no data-root read
     with TestClient(create_app()) as c:
         yield c
+    mp.undo()
 
 
 def test_health(client):
@@ -69,6 +93,7 @@ def test_upload_poll_fetch(client, synthetic_video):
     assert isinstance(a["logos"], list)
     assert len(a["bodyZones"]) == 18
     assert a["metadata"]["placementMultiplier"] == 1.0
+    assert a["detector"]["backend"] == "stub"  # orchestrator records provenance
 
     # List + CSV export.
     lst = client.get("/api/analyses").json()

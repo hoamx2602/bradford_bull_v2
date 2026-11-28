@@ -1,8 +1,8 @@
 """Model loading + device resolution.
 
 Models are heavyweight; load each once and cache. The logo detector is the
-fine-tuned YOLO26m; the pose model is a stock ultralytics checkpoint that is
-auto-downloaded on first use.
+pinned RF-DETR checkpoint (LOGO_BACKEND=rfdetr, default) or the legacy YOLO26m;
+the pose model is a stock ultralytics checkpoint auto-downloaded on first use.
 """
 from __future__ import annotations
 
@@ -86,6 +86,13 @@ def get_rfdetr_logo_model():
     settings = get_settings()
     path = settings.resolved_rfdetr_model_path()
     meta = rfdetr_checkpoint_meta(path)
+    source = settings.rfdetr_class_names_source.lower()
+    if source == "config" and meta.get("class_names"):
+        # The legacy list is in a different order from this run's classes
+        # (docs/14: Aon came out as acs_group); refuse rather than mislabel.
+        raise ValueError(
+            f"RFDETR_CLASS_NAMES_SOURCE=config but {meta['source']} lists the run's "
+            "class names; use auto (the legacy list would mislabel brands)")
 
     variant = settings.rfdetr_variant
     if variant.lower() == "auto":
@@ -109,19 +116,46 @@ def get_rfdetr_logo_model():
         variant, kwargs.get("resolution", "default"), rf_device, path,
     )
     model = cls(**kwargs)
+    # What was actually loaded, for result.detector (doc 02 W9).
+    model.logolens_variant = variant.lower()
+    model.logolens_resolution = kwargs.get("resolution")
 
-    source = settings.rfdetr_class_names_source.lower()
     if source == "auto" and meta.get("class_names"):
         model.logolens_class_names = meta["class_names"]  # class_id indexes directly
         log.info("RF-DETR class names from %s", meta["source"])
     else:
         off = settings.rfdetr_class_offset
         model.logolens_class_names = ["?"] * off + list(RFDETR_CLASS_NAMES)
-    try:
-        model.optimize_for_inference()
-    except Exception as exc:  # pragma: no cover - optional fast path
-        log.warning("rfdetr optimize_for_inference skipped: %s", exc)
+    optimize = getattr(model, "optimize_for_inference", None)  # absent in rfdetr 1.11
+    if optimize is not None:
+        try:
+            optimize()
+        except Exception as exc:  # pragma: no cover - optional fast path
+            log.warning("rfdetr optimize_for_inference skipped: %s", exc)
     return model
+
+
+def checkpoint_sha256(path: str) -> str | None:
+    """First 16 hex chars of the file's SHA-256 (None if missing); cached per
+    (path, size, mtime) so a job pays for hashing once per process."""
+    import os
+
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return _sha256_cached(str(path), st.st_size, st.st_mtime_ns)
+
+
+@lru_cache(maxsize=8)
+def _sha256_cached(path: str, size: int, mtime_ns: int) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()[:16]
 
 
 @lru_cache

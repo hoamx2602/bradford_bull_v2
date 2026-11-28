@@ -91,7 +91,6 @@ def apply_env(args: argparse.Namespace) -> None:
         os.environ["TEAM_FILTER_ENABLED"] = "false"
     if args.detector:
         os.environ["LOGO_BACKEND"] = args.detector
-        os.environ["DETECTOR_BACKEND"] = args.detector
 
 
 # -- helpers --------------------------------------------------------------

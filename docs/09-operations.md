@@ -6,8 +6,10 @@
 |---|---|---|
 | `DEVICE` | `auto` | `0` (CUDA) · `mps` · `cpu` |
 | `SAMPLE_FPS` | `2.0` | giảm để chạy nhanh hơn (đánh đổi độ mịn exposure) |
-| `IMGSZ` | `1280` | model train ở 1280; hạ 960 đổi tốc độ lấy accuracy |
-| `CONF` | `0.25` | ngưỡng detect |
+| `IMGSZ` | `1280` | chỉ cho YOLO legacy (RF-DETR chạy ở resolution của run, 896) |
+| `LOGO_BACKEND` | `rfdetr` | `yolo` = YOLO26m legacy (ultralytics 8.3.40, chưa kiểm trên match split) |
+| `RFDETR_CONF` | `0.20` | ngưỡng detect RF-DETR; doc 02 §8.2 |
+| `CONF` | `0.25` | ngưỡng detect của YOLO legacy |
 | `VISIBILITY_FLOOR` | `0.02` | dưới ngưỡng không tính segment |
 | `SEGMENT_GAP_SECONDS` | `1.0` | khoảng vắng tối đa vẫn nối thành một segment |
 | `PTS_HOLE_SECONDS` / `PTS_HOLE_FORMATS` | `1.0` / `mpegts,hls` | nhảy timestamp dài hơn mức này trong các container này = mất nội dung, không tính giây |

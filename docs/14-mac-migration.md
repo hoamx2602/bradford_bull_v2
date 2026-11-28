@@ -84,6 +84,7 @@ Vì sao phải ghim như trên (đã kiểm chứng bằng cách chạy model th
 - Chạy ở resolution mặc định 512 thay vì 896 -> bỏ sót logo (frame 272/284 mất 1–2 nhãn hiệu).
 - Thứ tự class của model này khác danh sách cũ trong `config.py` -> nếu dùng `RFDETR_CLASS_NAMES_SOURCE=config`
   thì MCP bị gắn tên "floor_tonic", Paints & Lacquers thành "mna_support_service", Aon thành "acs_group".
+  Từ 2026-11-28 backend từ chối tổ hợp này khi run có `training_config.json` (doc 02 §8.1).
 - `training_config.json` **phải nằm cạnh checkpoint**.
 
 Kiểm tra sau khi khởi động backend: log phải có

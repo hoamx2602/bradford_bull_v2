@@ -1,27 +1,30 @@
 """Stage 3 — logo detection + tracking.
 
-Runs the fine-tuned logo detector on each sampled frame with track persistence so
-detections of the same physical logo across frames share a track_id. That id is
-what lets the exposure stage group frames into a single "exposure event" and
-de-duplicate (Production-System-Design.MD §5).
+Runs the fine-tuned logo detector on each sampled frame. Two backends
+(config.logo_backend), both returning the same `Detection` lists:
+  * "rfdetr" (default) — the pinned RF-DETR .pth checkpoint plus `_IoUTracker`,
+               whose per-track brand vote smooths brand flips. DETR has no NMS
+               and no built-in tracker.
+  * "yolo"   — legacy fine-tuned YOLO26m via ultralytics, built-in ByteTrack.
 
-Two interchangeable backends (config.logo_backend):
-  * "yolo"   — fine-tuned YOLO26m via ultralytics, with built-in ByteTrack.
-  * "rfdetr" — RF-DETR .pth checkpoint. DETR has no NMS and no built-in
-               tracker, so tracking is added with supervision.ByteTrack.
-Both return identical `Detection` lists, so the rest of the pipeline is unaware
-of which detector produced them.
+`LogoDetector.provenance()` records which weights, threshold and class map
+produced an analysis, so a report can be traced to its model (doc 02 W9).
 """
 from __future__ import annotations
+
+import logging
 
 from app.config import (
     display_name,
     get_settings,
     normalize_class,
+    short_model_path,
     rfdetr_class_name,
 )
 from app.models_zoo import registry
 from app.pipeline.datatypes import Detection
+
+log = logging.getLogger("app.pipeline")
 
 # A backend yields these raw rows; LogoDetector turns them into Detections.
 # (class_id, raw_name, xyxy, confidence, track_id)  — track_id -1 = untracked.
@@ -273,6 +276,38 @@ class LogoDetector:
                 )
             )
         return out
+
+    def provenance(self) -> dict:
+        """Backend, checkpoint (+ SHA-256 prefix), threshold and class map.
+
+        Never raises: a failure here must not lose a finished analysis."""
+        try:
+            return self._provenance()
+        except Exception as exc:  # pragma: no cover - defensive
+            log.warning("detector provenance unavailable: %s", exc)
+            return {"backend": self.settings.logo_backend.lower(), "error": str(exc)}
+
+    def _provenance(self) -> dict:
+        s = self.settings
+        if s.logo_backend.lower() == "rfdetr":
+            path = s.resolved_rfdetr_model_path()
+            names = list(getattr(self.backend, "class_names", None) or [])
+            conf = s.rfdetr_conf
+            model = getattr(self.backend, "model", None)
+            extra = {"variant": getattr(model, "logolens_variant", None),
+                     "resolution": getattr(model, "logolens_resolution", None)}
+        else:
+            path = s.resolved_model_path()
+            names = [v for _, v in sorted(getattr(self.backend, "names", {}).items())]
+            conf, extra = s.conf, {"imgsz": s.imgsz}
+        return {
+            "backend": s.logo_backend.lower(),
+            "checkpoint": short_model_path(path),
+            "sha256": registry.checkpoint_sha256(path),
+            "confThreshold": conf,
+            "classNames": names,
+            **extra,
+        }
 
     def infer(self, frame, t: float) -> list[Detection]:
         """Detect + track logos in one BGR frame at timestamp `t`."""

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.schemas import MatchEntryOut
 from app.api.xlsx_export import build_location_workbook
-from app.config import SPONSOR_DISPLAY, display_name
+from app.config import SPONSOR_DISPLAY, display_name, normalize_class
 from app.db.base import get_session
 from app.db.models import Analysis, Job
 from app.db.repository import AnalysisRepository, SettingsRepository
@@ -74,7 +74,8 @@ def update_analysis(
 def _brand_label(brand_key: str | None) -> str:
     if not brand_key:
         return ""
-    return SPONSOR_DISPLAY.get(brand_key, display_name(brand_key))
+    key = normalize_class(brand_key)
+    return SPONSOR_DISPLAY.get(key, display_name(key))
 
 
 def _analysis_kit(session: Session, analysis_id: str) -> str:

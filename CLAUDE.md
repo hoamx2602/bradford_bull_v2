@@ -73,7 +73,7 @@ Quy ước git:
   - `api` không import `cv2`, `torch`. `pipeline` không import `fastapi`, `sqlalchemy`.
 - Code generic platform (plan `docs/design/11`) nằm trong `backend/app/generic/`. Đường specialist của Bradford phải tiếp tục chạy (route theo `pipeline_mode`).
 - **Mỗi việc một cài đặt.** Trước khi viết thêm, grep xem đã có chưa.
-  - Nợ hiện tại: có 2 bộ nạp RF-DETR. Bản chuẩn là `pipeline/detect_track._RFDETRBackend` + `models_zoo/registry.get_rfdetr_logo_model`. Bản `models_zoo/detectors.RFDetrBackend` là legacy, xoá khi động tới.
+  - RF-DETR chỉ có một bộ nạp: `models_zoo/registry.get_rfdetr_logo_model` + `pipeline/detect_track._RFDETRBackend` (bản legacy trong `detectors.py` đã xoá 2026-11-28).
 - `logging` trong `app/`. `print` chỉ dùng trong `scripts/`.
 - `scripts/` là CLI mỏng (argparse + gọi hàm trong `app`), không chép logic nghiệp vụ.
 - Import nặng (`torch`, `rfdetr`, `ultralytics`, `transformers`) đặt lazy trong hàm, ở những module mà API có import.
@@ -84,7 +84,7 @@ Quy ước git:
 ## 5. Test và chất lượng
 
 - Env: `conda run -n bradford_bulls_rfdetr …` (Mac). Không dùng Python hệ thống cho backend.
-- Trước mỗi commit: `cd backend && conda run -n bradford_bulls_rfdetr python -m pytest -q` phải pass. Ngày 2026-11-27: 84 test.
+- Trước mỗi commit: `cd backend && conda run -n bradford_bulls_rfdetr python -m pytest -q` phải pass. Ngày 2026-11-28: 95 test.
 - Sửa bug thì viết test tái hiện trước. Module mới phải có unit test.
 - Test không được phụ thuộc data root, GPU hay mạng. Dùng `tmp_path`, `monkeypatch`, mảng tổng hợp nhỏ. Test cần weights thật thì đánh dấu `@pytest.mark.slow` và đăng ký marker trong `backend/pyproject.toml`.
 - Lint: `ruff check backend training`. Mở rộng `select` trong `ruff.toml` thì sửa toàn bộ code trong cùng commit.

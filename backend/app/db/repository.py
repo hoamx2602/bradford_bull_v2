@@ -11,6 +11,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import BRAND_ALIASES
 from app.db.models import (
     Analysis,
     AppSetting,
@@ -24,6 +25,11 @@ from app.db.models import (
 def _new_id() -> str:
     return uuid.uuid4().hex[:12]
 
+
+
+def _brand_key(value) -> str | None:
+    """Stored brand keys use the canonical spelling (config.BRAND_ALIASES)."""
+    return BRAND_ALIASES.get(value, value) if value else None
 
 class JobRepository:
     def __init__(self, session: Session):
@@ -187,8 +193,8 @@ class SettingsRepository:
                 name=(r.get("name") or "").strip(),
                 order_index=i,
                 anchor_id=(r.get("anchorId") or "").strip(),
-                brand_key=(r.get("brandKey") or None),
-                brand_key_away=(r.get("brandKeyAway") or None),
+                brand_key=_brand_key(r.get("brandKey")),
+                brand_key_away=_brand_key(r.get("brandKeyAway")),
                 human_percentage=float(r.get("humanPercentage") or 0.0),
             )
             self.s.add(row)
@@ -254,7 +260,7 @@ class SettingsRepository:
             if o is None:
                 o = VideoLocationOverride(analysis_id=analysis_id, location_id=lid)
                 self.s.add(o)
-            o.brand_key = r.get("brandKey") or None
+            o.brand_key = _brand_key(r.get("brandKey"))
             o.human_percentage = _opt_float(r.get("humanPercentage"))
             o.human_ai_percentage = _opt_float(r.get("humanAiPercentage"))
             o.notes = (r.get("notes") or "").strip()

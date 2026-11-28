@@ -27,7 +27,7 @@ are resolved against cwd, repo, `backend/`, the data root and `models/`.
 ## Pipeline
 
 ```
-upload ─▶ ingest ─▶ sample frames (2fps) ─▶ YOLO26 logo detect + ByteTrack ─┐
+upload ─▶ ingest ─▶ sample frames (2fps) ─▶ RF-DETR logo detect + IoU tracker ┐
                                             YOLO11-pose person + keypoints ──┤
                                                                             ▼
         EMV pricing ◀─ exposure aggregation ◀─ visibility scoring   body-zone attribution
@@ -36,9 +36,10 @@ upload ─▶ ingest ─▶ sample frames (2fps) ─▶ YOLO26 logo detect + Byt
 ```
 
 Stage code lives in `app/pipeline/`. Logo detection uses the pinned RF-DETR
-checkpoint `models/runs/rfdetr_matchsplit_r896` (set `LOGO_BACKEND=rfdetr`) or the
+checkpoint `models/runs/rfdetr_matchsplit_r896` (default, `LOGO_BACKEND=rfdetr`) or the
 legacy YOLO26m `models/logo_detection_runs/logo_yolo26m/weights/best.pt`.
-No checkpoint is auto-picked by modification time.
+No checkpoint is auto-picked by modification time. Every analysis records the
+weights it used in `result.detector` (checkpoint, SHA-256 prefix, threshold, class map).
 
 Body-zone attribution uses a **separate** stock **YOLO11-pose** model for human
 keypoints — the logo model is detect-only and can't produce a skeleton, and
@@ -54,21 +55,23 @@ verified on both 8.4.33 and 8.4.62. Keep this env on 8.3.40 until the logo model
 is retrained on 8.4.x. (Retraining on 8.4.x is also the prerequisite for using
 `yolo26*-pose.pt`; see the pose note above.)
 
-## Logo detector backend — YOLO (.pt) or RF-DETR (.pth)
+## Logo detector backend — RF-DETR (.pth) or YOLO (.pt)
 
 Stage 3 is pluggable via `LOGO_BACKEND`:
 
-- `yolo` (default) — fine-tuned YOLO26m `best.pt` via ultralytics ByteTrack.
-- `rfdetr` — fine-tuned RF-DETR `checkpoint_best_ema.pth` (from
-  `training/train_colab_rfdetr.ipynb`) via the `rfdetr` package, with
-  `supervision.ByteTrack` for track persistence.
+- `rfdetr` (default) — fine-tuned RF-DETR `checkpoint_best_ema.pth` (from
+  `training/train_colab_rfdetr.ipynb`) via the `rfdetr` package, with a small
+  IoU tracker whose per-track brand vote smooths brand flips.
+- `yolo` — legacy fine-tuned YOLO26m `best.pt` via ultralytics ByteTrack (needs
+  ultralytics 8.3.40; not validated on the match split; logs a warning).
 
-Switch by adding to `.env`:
+`.env` for the production model (all optional, these are the defaults):
 
 ```env
 LOGO_BACKEND=rfdetr
-RFDETR_MODEL_PATH=/path/to/checkpoint_best_ema.pth   # optional; default = models/runs/rfdetr_matchsplit_r896
-RFDETR_VARIANT=large                                 # must match how it was trained: nano|small|medium|base|large|2xlarge
+RFDETR_MODEL_PATH=runs/rfdetr_matchsplit_r896/checkpoint_best_ema.pth
+RFDETR_VARIANT=auto      # read from training_config.json next to the checkpoint
+RFDETR_CONF=0.20
 ```
 
 Then install the extra deps (the YOLO path needs none of these):

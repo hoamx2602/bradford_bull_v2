@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-from app.config import get_settings
+from app.config import BRAND_ALIASES, get_settings
 
 settings = get_settings()
 
@@ -66,7 +66,7 @@ _SEED_LOCATIONS: list[tuple[str, str, str, str | None, str | None, float]] = [
     ("main-sponsor",     "Main Sponsor",      "chest-center",   "top_notch",      "floor_tonic",  26.0),
     ("collar-back",      "Collar Back",       "back-top",       "mna_support_service", None,       8.0),
     ("collar-bone",      "Collar Bone",       "chest-l",        "mna_cladding",   None,            8.0),
-    ("chest-opp-badge",  "Chest (opp Badge)", "chest-r",        "romatica",       None,            7.0),
+    ("chest-opp-badge",  "Chest (opp Badge)", "chest-r",        "romantica",      None,            7.0),
     ("sleeve-1",         "Sleeve 1",          "sleeve-l",       "lawrence",       None,            4.0),
     ("sleeve-2",         "Sleeve 2",          "sleeve-r",       "atm",            None,           11.0),
     ("sleeve-3",         "Sleeve 3",          "shoulder-l",     "bartercard",     None,            4.0),
@@ -84,6 +84,25 @@ _SEED_LOCATIONS: list[tuple[str, str, str, str | None, str | None, float]] = [
 # All Tier-1..3 algorithm factors enabled by default (matches the legacy
 # visibility = size·position·clarity·obb behaviour, plus duration weighting).
 _DEFAULT_AI_CRITERIA: list[str] = ["size", "position", "clarity", "obb", "durationWeight"]
+
+
+def _canonicalise_brand_keys(s) -> None:
+    """Old seeds and saved settings spelled some sponsors differently (e.g.
+    "romatica"). An alias names the same sponsor, so rewriting it to the
+    canonical key is not a user edit; it keeps the Settings dropdown (keys from
+    SPONSOR_DISPLAY) showing the saved value. Idempotent; all rows, both tables.
+    Stored analysis results are left as they were produced."""
+    from sqlalchemy import select
+
+    from app.db.models import LocationConfig, VideoLocationOverride
+
+    for model, attrs in ((LocationConfig, ("brand_key", "brand_key_away")),
+                         (VideoLocationOverride, ("brand_key",))):
+        for row in s.scalars(select(model)):
+            for attr in attrs:
+                val = getattr(row, attr)
+                if val in BRAND_ALIASES:
+                    setattr(row, attr, BRAND_ALIASES[val])
 
 
 def _seed_defaults() -> None:
@@ -113,6 +132,7 @@ def _seed_defaults() -> None:
                     row.anchor_id = anchor
                 if row.brand_key_away is None and brand_away:
                     row.brand_key_away = brand_away
+        _canonicalise_brand_keys(s)
         if s.get(AppSetting, "ai_criteria") is None:
             s.add(AppSetting(key="ai_criteria", value={"enabled": _DEFAULT_AI_CRITERIA}))
         if s.get(AppSetting, "ai_adjust") is None:
