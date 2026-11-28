@@ -1,5 +1,7 @@
 # 03. Temporal logo tracking & segment formation — đánh giá & giải pháp
 
+> **Trạng thái 2026-11-28.** Phần lớn "hotfix tuần 1" (§6) đã được doc 01 làm: exposure đếm theo brand, không theo `track_id` (T2); gap của exposure bằng giây (T7, còn vài gap tính bằng frame); reset tracker và cắt segment ở shot cut (T8). Doc này làm thêm: timeline dưới player không còn vẽ logo trên đồ hoạ broadcast, cả đường 2 fps lẫn đường preview (T9). Đo vote brand (T10): ở 30 fps vote không đổi giây của brand ≥ 2 s nào, còn ở 2 fps nó làm sai số tăng (WAPE 7,1 % → 11,6 %), nên **số đo ủng hộ bỏ vote**; chưa bỏ vì đổi số báo cáo (~+5 % trên 5 clip, team filter tắt), chờ người dùng quyết. Kết quả ở §8; việc còn lại ở [03b](03b-temporal-backlog.md).
+
 > **Tóm tắt.**
 > - **Điểm yếu lớn nhất:** ở 2 fps, tracker logo gần như không giữ được danh tính. Đo bằng chính `_IoUTracker` của RF-DETR path trên 3 clip held-out, **62–79 % track chỉ có một hit** và độ dài trung bình là 1.3–2.2 frame. Ở 10 fps con số này là 38–45 %.
 >   - Exposure lại nhóm theo `(brand, track_id)`, nên segment bị phân mảnh **2.1×** so với run cấp brand (match1: 3,546 so với 1,665).
@@ -255,3 +257,64 @@ Nhãn: ~10 giờ interval (chung với doc 07) + ~6 giờ instance.
 - [IND] Malter Analytics, "Corporate Logo Detection in Sports" — https://malteranalytics.github.io/logo-detection (blog)
 - [PAT] GumGum / Relo, US 12,124,509 B2 — https://patents.google.com/patent/US12124509B2/en
 - [IND] Dự án: `bradford_bulls_deliverables/artifacts/client_verification_2026-10-28/README.md`; memory `exposure-thresholds-fullmatch`, `team-filter-base-rate`; script đo của doc này: `/private/tmp/claude-501/-Users-hoamai-Bradford-bradford-bulls-v2-copy-v3/37dfaba5-b52e-4cd0-aa2e-a4243fffc364/scratchpad/expo/{an1,an2,an3,detect_dump}.py`
+
+---
+
+## 8. Đã làm và đo lại (2026-11-28)
+
+Nhánh `feat/temporal-timeline` (tách từ `feat/logo-detection-hygiene`). Script: `bradford_bulls_research/notes/2026-11-28-doc03-temporal-measurements/`. Dữ liệu: `bradford_bulls_data/results/doc03_temporal_2026-11-28/`. Clip A, D, E, G, H như doc 01/02 (5 × 26 s, kit home; G có thể trùng trận train, 02b L9). §8 đã qua một vòng review độc lập; số dưới đây là bản sau khi sửa theo review.
+
+### 8.1 Trạng thái từng điểm yếu
+
+| # | Trạng thái | Ở đâu |
+|---|---|---|
+| T1 IoU tracker vỡ ở 2 fps | Còn nguyên, nhưng exposure **không còn dựa vào `track_id`**; tracker chỉ còn dùng cho vote brand, và vote chính là nguồn sai số ở 2 fps (§8.3) | 03b M2 |
+| T2 Segment theo track, over-count | **Xong** (doc 01 C2): segment cấp brand, giây = union theo frame | doc 01 §8 |
+| T3, T4 ByteTrack của YOLO bỏ hit đầu / `id=None` | Chưa sửa: YOLO là backend legacy (doc 02 §8.1, có cảnh báo); không chạy được trong env RF-DETR để đo | 03b M5, 02b L12 |
+| T5 Flicker, không hợp nhất điểm theo thời gian | Chưa làm: hysteresis/HMM cần ngưỡng từ calibration (02b L4) và nhãn interval | 03b M1 |
+| T6 Nhiễu theo brand ở 2 fps | Đã đo lại ở doc 01 E1 (trung vị 6–19 % theo brand); CI để doc 07 | 01b B9 |
+| T7 Kết quả phụ thuộc fps | **Phần lớn xong** (doc 01): gap của exposure bằng giây, bỏ min-segment. Còn tính bằng frame: `max_age = 3` của tracker (đổi sang giây không giúp, 01b B1), `gap_limit = 2 × frame_dt` của timeline (`timeline.py`), gap 2,5 × dt của Location Breakdown (`location_breakdown.py`) | 01b B1, 03b M9 |
+| T8 Không biết shot cut | **Xong** (doc 01 C4): TransNetV2, reset tracker + team vote, cắt segment ở cut | doc 01 §8 |
+| T9 Ba pipeline thời gian lệch nhau | **Một phần**: timeline không còn vẽ detection graphic, cả đường 2 fps lẫn đường preview (§8.2). Còn lệch chủ yếu do visibility floor (doc 06/07), do preview của video ngắn chưa qua team filter, và timeline không cắt ở shot cut | 03b M3, M10 |
+| T10 Vote brand online | Đã đo: vote (online hay offline) không đổi giây ở 30 fps và làm sai số 2 fps tăng; số đo ủng hộ bỏ vote, chờ người dùng quyết (§8.3) | 01b B1, 03b M2 |
+| Location facts = Δ giây mỗi detection | **Một phần**: phía tạo đã ghi `durSec = dt` theo PTS (doc 01); phía dùng (`location_breakdown.py`) vẫn lấy `durSec` của fact đầu tiên cho cả vùng và cộng độ dài run, bỏ qua lỗ PTS / giới hạn giữ hình | 03b M9 |
+
+### 8.2 Timeline không còn vẽ logo trên đồ hoạ broadcast (T9) — đã làm
+
+Timeline dưới player có hai đường, và cả hai đều vẽ logo trên scorebug / watermark, dù những detection này đã bị loại khỏi EMV từ doc 01:
+- video dài hơn đoạn preview (mọi trận đầy đủ): timeline dựng từ detection 2 fps, **gồm cả** detection mask đã tag graphic;
+- video ngắn (preview phủ hết, ≤ `PREVIEW_MAX_FRAMES` / fps): timeline dựng từ detection full-fps của preview, vốn **không bao giờ** được tag graphic.
+
+- **Sửa:** đường 2 fps dùng detection live; đường preview gọi `structure.tag_preview_graphics` (mỗi frame preview = 1/fps giây, để luật "đứng yên ≥ 1 s" vẫn tính bằng giây; không làm gì nếu structure pass chưa xong; không bao giờ raise). `build_detection_timeline` bỏ qua `context="graphic"`. Test: `tests/test_timeline.py` (4 test). Tổng 99 test pass.
+- **Đo** [ĐO-DA, `e2e.py`, orchestrator thật, team filter bật]:
+
+| Đường timeline | Clip | Brand | Timeline trước | Timeline sau | Số báo cáo (không đổi) |
+|---|---|---|---|---|---|
+| 2 fps (preview tắt; như trận đầy đủ) | G | Top Notch | 8,0 s | 3,5 s | 2,5 s |
+| Preview (production cho clip 26 s) | G | Top Notch | 16,6 s | 9,4 s | 2,5 s |
+| Cả hai | G | 12–14 brand còn lại | trùng khớp | trùng khớp | — |
+| 2 fps | H | cả 9 brand | trùng khớp | trùng khớp | không đổi (0 s graphic) |
+
+- Trên đường preview, timeline vẫn dài hơn số báo cáo nhiều lần vì preview chưa qua team filter và không áp floor; đó là chủ ý "khớp box trên video" (03b M3).
+
+- **Còn lệch:** ở H, Aon 16 s trên timeline nhưng 1,0 s trong báo cáo. Nguyên nhân **chủ yếu** là `VISIBILITY_FLOOR` [ĐO-DA, kiểm ở pha 0, không team filter, nên chỉ là chỉ báo]: Aon còn 4/30 frame trên floor; Paints & Lacquers, Romantica, Ellgren, EM Workwear còn 0 (Romantica và Ellgren: 6,5 s trên timeline, 0 s báo cáo). Phần nhỏ còn lại do timeline nối khoảng mất 1 mẫu và cộng thêm `frame_dt` ở cuối mỗi interval. Bỏ floor cứng là việc của doc 06/07.
+
+### 8.3 Vote brand (T10) — đo; số đo ủng hộ bỏ vote, chưa đổi production
+
+[ĐO-DA, `vote.py`; chuẩn = cùng pipeline ở 30 fps với cùng kiểu vote; 2 fps, 15 pha; brand ≥ 2 s; mask + cut bật, team filter tắt]
+
+| Kiểu vote | Bias 2 fps (TB 15 pha) | Bias từng pha (min – max) | WAPE 2 fps theo brand |
+|---|---|---|---|
+| Online (production: đa số các frame đã qua của track) | −4,7 % | −10,7 % – +0,5 % | 11,6 % |
+| Offline (đa số trên cả track, sửa hồi tố) | −4,3 % | −9,3 % – +1,4 % | 11,7 % |
+| Không vote | 0 % (đúng theo cách dựng, kiểm tra tính nhất quán) | −5,6 % – +3,7 % | 7,1 % |
+
+- **Ở 30 fps, vote không đổi gì đáng kể:** mọi brand ≥ 2 s có số giây **trùng khớp** ở cả ba kiểu (tổng 107,5 s); vote chỉ dịch chuyển vài brand < 2 s (vd. G `ellgren` 1,6 / 1,0 / 1,3 s). Vậy giả thuyết cũ ở 01b B1 ("ở 30 fps vote kéo nhãn đọc sai về brand chính") không được dữ liệu ủng hộ.
+- **Ở 2 fps, vote làm sai số tăng:** WAPE 7,1 % → 11,6 %, và bias lệch hẳn về phía âm. Cách giải thích hợp lý nhất [SL]: ở 2 fps box nhảy xa, IoU 0,2 nối nhầm detection của hai brand khác nhau vào một track, rồi vote gán lại một brand cho cả hai, làm mất frame của brand kia.
+- "Không vote = 0 %" không phải phép đo: trung bình 15 pha của Σ dt đúng bằng tổng ở 30 fps khi nhãn mỗi frame cố định. Vì vậy chỉ số bias chỉ phát hiện được việc vote viết lại nhãn; WAPE và khoảng theo pha mới cho thấy sai số lấy mẫu.
+- Doc 01 §8.2 ghi −4,0 % cho vote online; con số đó đo bằng helper map tên class sai (doc 02 review, mục 4). Với tên đúng là −4,7 %. Đã ghi vào 01b B1.
+- **Khuyến nghị:** tắt vote ở đường analytics (giữ tracker nếu cần cho việc khác). Số giây báo cáo ở 2 fps sẽ tăng khoảng 5 % (1/0,953) trên 5 clip này, đo với team filter tắt và chỉ trên brand ≥ 2 s. Chưa đổi vì đây là thay đổi số gửi khách: cần người dùng đồng ý, và nên kiểm nhanh bằng mắt vài chục ca vote đổi brand ở 2 fps (03b M2).
+
+### 8.4 Chưa làm
+
+Danh sách, lý do và điều kiện xong: [03b-temporal-backlog.md](03b-temporal-backlog.md).

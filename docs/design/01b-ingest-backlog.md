@@ -8,7 +8,7 @@
 
 | # | Việc | Chặn bởi | Cần gì | Ước lượng | Ưu tiên |
 |---|---|---|---|---|---|
-| B1 | Bias −4 % ở 2 fps do brand vote của tracker | Thiếu nhãn người về **brand đúng/sai** | ~2 giờ gán nhãn brand + thiết kế vote mới (doc 03) | 2–3 ngày | Cao |
+| B1 | Bias −4,7 % ở 2 fps do brand vote của tracker | Số đo ủng hộ tắt vote (doc 03 §8.3); chờ người dùng đồng ý vì số giây báo cáo tăng ~5 % | Đồng ý + spot-check ~30 ca (03b M2) | 0,5 ngày | Cao |
 | B2 | E1 trên full match 10 phút; thời gian structure pass trên trận 93 phút | Không có video full match trên Mac (tiền đề T1, doc 11) | Đồng bộ 1 trận full match từ máy Windows | 0,5 ngày sau khi có video | Cao |
 | B3 | Nhãn cut theo đúng giao thức E2 | Nhãn hiện do một người gán, chỉ trên ứng viên | Người thứ hai gán 5 clip + 30 phút full match | ~1,5 giờ label | Trung bình |
 | B4 | C5 phân loại shot (SigLIP + linear probe) | Chưa có nhãn shot | ~300 shot gán nhãn, ≥ 3 trận, ≥ 2 đài | 3 ngày + 2 giờ label | Trung bình |
@@ -38,15 +38,12 @@
 
 ### B1. Brand vote của tracker làm con số phụ thuộc fps
 
-- **Hiện trạng [ĐO-DA].** Ở 2 fps, bias −4,0 % (CI 95 % theo clip [−9,4; −1,1]); tắt vote thì 0,0 % (`e1_diag.py`, `e1_v2.py`).
+- **Hiện trạng [ĐO-DA].** Ở 2 fps, bias −4,0 % (CI 95 % theo clip [−9,4; −1,1]); tắt vote thì 0,0 % (`e1_diag.py`, `e1_v2.py`). **Cập nhật 2026-11-28 (doc 03 §8.3):** helper của các script này map brand đã vote sai cách; với tên class đúng, bias là −4,7 %. Vote offline (cả track) cho −4,3 %. Ở 30 fps vote không đổi giây của brand ≥ 2 s nào; ở 2 fps vote làm WAPE tăng 7,1 % → 11,6 % (doc 03 §8.3), nên số đo ủng hộ **bỏ vote**.
 - **Đã thử, không hiệu quả [ĐO-DA]** (`e1_tracker.py`, 2026-11-27): đổi `max_age` từ 3 frame sang 1,0 / 1,5 / 3,0 giây, và IoU 0,2 → 0,1. Bias ở 2 fps vẫn −3,9 % đến −4,8 %.
-- **Lý do:** ở 30 fps box gần như không dịch giữa hai frame, nên track dài và vote "kéo" nhiều nhãn đọc sai về brand chính. Ở 2 fps box dịch xa, IoU không nối được, track ngắn, ít nhãn được sửa. Đổi tham số thời gian không bù được khác biệt về liên kết.
-- **Vì sao chưa sửa:** không biết vote đang **sửa đúng** hay **sửa sai**. Bộ nhãn tay hiện có (`deliverables/artifacts/team_filter_eval/`) là nhãn đội theo track, không phải nhãn brand.
-- **Cần:** gán brand đúng cho ~300 detection lấy mẫu từ clip A, E, G ở 2 và 30 fps (~2 giờ). Sau đó chọn một trong:
-  1. bỏ vote, nếu nó không tăng độ đúng brand;
-  2. vote trong cửa sổ thời gian cố định, liên kết theo khoảng cách tâm chuẩn hoá theo kích thước box (không theo IoU);
-  3. giữ vote, chấp nhận sai số theo fps và ghi rõ trong báo cáo.
-- **Xong khi:** |bias| ≤ 2 % ở 2 fps (E1) **và** độ đúng brand không giảm so với hiện tại.
+- **Lý do (sửa 2026-11-28):** giả thuyết cũ ("ở 30 fps vote kéo nhãn đọc sai về brand chính") sai: ở 30 fps vote không đổi giây của brand ≥ 2 s nào. Lý do hợp lý hơn [SL]: ở 2 fps box nhảy xa, IoU 0,2 nối nhầm detection của hai brand vào một track, vote gán một brand cho cả hai và làm mất frame của brand kia. Đổi tham số thời gian không bù được.
+- **Vì sao chưa sửa:** bỏ vote làm số giây báo cáo ở 2 fps tăng ~5 % (5 clip, team filter tắt), tức đổi số gửi khách; cần người dùng đồng ý. Nên kiểm nhanh bằng mắt vài chục ca vote đổi brand ở 2 fps trước khi bỏ (bộ nhãn tay hiện có ở `deliverables/artifacts/team_filter_eval/` là nhãn đội, không phải nhãn brand).
+- **Cần (cập nhật 2026-11-28, khớp 03b M2):** người dùng đồng ý đổi số + kiểm bằng mắt ~30 ca vote đổi brand ở 2 fps (~30 phút). Bộ ~300 nhãn brand (~2 giờ) giờ chỉ là tuỳ chọn để xác nhận thêm, không còn chặn.
+- **Xong khi:** vote tắt ở đường analytics, E1 cho bias 2 fps = 0 theo cách dựng và WAPE ≈ 7 % (doc 03 §8.3), spot-check không thấy vote đang sửa đúng nhiều brand.
 
 ### B2. Đo trên trận đầy đủ
 
