@@ -47,7 +47,7 @@
 | Main Sponsor | chest-center | top_notch / floor_tonic |
 | Collar Back | back-top | mna_support_service |
 | Collar Bone | chest-l | mna_cladding |
-| Chest (opp Badge) | chest-r | **romatica** |
+| Chest (opp Badge) | chest-r | **romatica** (2026-11-28: sửa thành `romantica`, doc 02 §8.1) |
 | Sleeve 1 | sleeve-l | **lawrence** |
 | Sleeve 2 | sleeve-r | atm |
 | Sleeve 3 | **shoulder-l** | bartercard |
@@ -143,7 +143,7 @@ Thiết kế cố ý dùng "trái người xem" (`bodyzones.py:13-16`) để kh�
 - Không có ngưỡng khoảng cách, nên logo cách anchor nửa thân người vẫn được gán. Với các logo này, chỉ số "attributed" ~100% là ảo.
 
 ### Z6 — Seed và key
-- Brand key trong seed lệch với class detector: `romatica` vs `romantica`, `asc_group`/`acs_group`, `cedar_court` vs `cch`. `colors.py:22` có `ALIASES`, nhưng breakdown không dùng.
+- Brand key trong seed lệch với class detector: `romatica` vs `romantica`, `asc_group`/`acs_group`, `cedar_court` vs `cch`. `colors.py:22` có `ALIASES`, nhưng breakdown không dùng. **2026-11-28 (doc 02 §8.1):** `romatica`/`acs_group` đã gộp qua `config.BRAND_ALIASES` trong `normalize_class`; `cedar_court` vs `cch` còn chờ club xác nhận (02b L3).
 - `lawrence` không có trong detector (`config.py:356-358`). Trên kit, Lawrence ở tay áo phải phía trước, và "LAWRENCE" trên lưng là **tên cầu thủ**, không phải sponsor. Nếu sau này train class Lawrence, phải tránh nhầm với tên in trên lưng.
 - Memory dự án: Ellgren thực tế ở giữa ngực dưới cổ áo (kit 2026). Đo DB: Ellgren 58% ở vùng ngực, 12% ở tất.
 

@@ -1,5 +1,7 @@
 # 02. Logo detection & tổng quát hoá sang CLB/áo/nhà tài trợ mới — đánh giá & giải pháp
 
+> **Trạng thái 2026-11-28.** Đã làm phần vệ sinh cấu hình + truy vết model (§4.2 mục 1) và đo lại ngưỡng (§4.2 mục 2) trên nhánh `feat/logo-detection-hygiene`; kết quả ở §8. **Ngưỡng giữ 0.20** vì độ nhạy thấp: trên 5 clip ngắn (130 s), nâng lên 0.35 đổi số báo cáo 0 % khi có team filter, −1 % khi không. Chưa đo trên full match. Phần còn lại (verifier, calibration, vote theo person track, tiling, onboarding…) cần nhãn hoặc dữ liệu chưa có trên Mac; xem [02b](02b-logo-backlog.md).
+
 > **Tóm tắt.**
 > - **Điểm yếu lớn nhất.** Detector là closed-set: RF-DETR Small @896 chỉ biết 16 class, tất cả đều là áo trắng sân nhà của Bradford. Nó không có cơ chế nói "không phải logo nào tôi biết". Mọi vật giống logo đều bị ép vào một brand. Ví dụ đo được:
 >   - Huy hiệu St Helens trên scoreboard bị gọi là Top Notch: **22/44 (50%)** detection Top Notch ở clip G.
@@ -498,3 +500,57 @@ Mỗi ablation chạy trên T-new và T-away, báo cáo kèm khoảng tin cậy 
 - [IND] `bradford_bulls_research/notes/Motion-blur.MD`.
 
 Ghi chú: các bài liên quan khác (FoodLogoDet-1500, "LogoSSL", "OpenLogoDet") không tìm được nguồn xác minh trong review này, nên không trích dẫn.
+
+---
+
+## 8. Đã làm và đo lại (2026-11-28)
+
+Nhánh `feat/logo-detection-hygiene` (tách từ `feat/ingest-sampling-structure`). Script: `bradford_bulls_research/notes/2026-11-28-doc02-logo-measurements/`. Dữ liệu: `bradford_bulls_data/results/doc02_logo_2026-11-28/`. Clip: A, D, E, G, H của doc 01 (130 s, ngoài M01–M08, coi là held-out; **G có thể trùng trận train M_STH_R16**, chưa kiểm được, 02b L9). Detector `rfdetr_matchsplit_r896`. §8 đã qua một vòng review độc lập; số dưới đây là bản sau khi sửa theo review.
+
+### 8.1 Vệ sinh cấu hình và truy vết model (W9) — đã làm
+
+| Việc | Trước | Sau |
+|---|---|---|
+| Backend mặc định | `logo_backend="yolo"`, `rfdetr_variant="large"`. `.env.example` ghi `LOGO_BACKEND=yolo`, `RFDETR_CONF=0.10`, `RFDETR_VARIANT=large`: ai copy file mẫu sẽ chạy YOLO legacy, hoặc RF-DETR sai biến thể và sai ngưỡng | Mặc định `rfdetr` + `auto` (đọc `training_config.json`); `.env.example` khớp production (`RFDETR_CONF=0.20`). Chọn `yolo` thì có cảnh báo "legacy, chưa kiểm trên match split" |
+| Danh sách class legacy | `RFDETR_CLASS_NAMES_SOURCE=config` với model production gắn sai tên (Aon thành `acs_group`, docs/14) | Từ chối nạp khi run có `class_names` riêng |
+| Auto-pick theo mtime, cờ `detector_backend` | — | Đã được gỡ trước đó; kiểm lại, không còn. `scripts/run_match_report.py` thôi đặt biến `DETECTOR_BACKEND` chết |
+| Tên brand | Model ra `romantica`; `BRAND_DISPLAY` và seed location ghi `romatica`; alias nằm riêng trong `colors.py` | `BRAND_ALIASES` một chỗ trong `config.py`, `normalize_class` áp dụng. Seed sửa thành `romantica`. Khi khởi động, mọi dòng `location_configs` và `video_location_overrides` có alias được đổi sang tên chuẩn; repository ghi tên chuẩn. Kết quả analysis cũ **không** sửa (02b L14) |
+| Hai bộ nạp RF-DETR | `models_zoo/detectors.RFDetrBackend` (legacy, không còn đường gọi) | Xoá. `detectors.py` chỉ còn YOLO legacy |
+| `optimize_for_inference` | Không có trong rfdetr 1.11 → cảnh báo mỗi lần nạp | Chỉ gọi khi có |
+| Truy vết model | Không biết analysis chạy bằng weights nào; `/api/health` trả đường dẫn tuyệt đối | `result.detector`: backend, checkpoint (tương đối trong `models/`, hoặc `<run>/<file>`), SHA-256 16 ký tự đầu (tính một lần mỗi process), ngưỡng, class map, variant và resolution **thực sự đã nạp**. Lỗi ở bước này không làm mất analysis. `/api/health` trả đường dẫn tương đối + `modelSha256` |
+
+- **Kiểm chứng** [ĐO-DA, `e2e.py`]: orchestrator thật trên clip G cho giây theo từng brand **trùng khớp** bản trước khi sửa (9 brand, 13,5 s); `detector` = `runs/rfdetr_matchsplit_r896/checkpoint_best_ema.pth`, sha `de1ba82c71c52765`, conf 0.2, 17 class, small @896.
+- Test: `tests/test_detector_config.py` (11 test). `test_api.py` giờ thay detector bằng stub (trước đó nạp checkpoint thật từ data root, trái `CLAUDE.md` §5) và kiểm `result.detector` có mặt. Tổng 95 test pass.
+
+### 8.2 Ngưỡng 0.20 hay 0.35 (W3) — đo lại, **giữ 0.20**
+
+**Tập test 61 ảnh** [ĐO-DA, tính lại từ `eval_dump.json`]: số của §2 W3 đúng. Ở 0.20 có 148 TP / 35 FP; ở 0.35 có 146 TP / 14 FP; dải [0.20, 0.35) có 23 dự đoán, 2 TP (9 %, Wilson 95 % [2; 27] %). Lưu ý: 0.35 là điểm F1 tốt nhất **chọn trên chính tập test**; audit ở 0.35 cho thấy 8/14 FP là GT bị sót, còn dải dưới 0.35 chưa được audit như vậy.
+
+**Tác động lên số báo cáo, 5 clip** [ĐO-DA]:
+
+| Cấu hình | Giây ở 0.20 | Giây ở 0.35 | Quality (∝ EMV) 0.20 → 0.35 |
+|---|---|---|---|
+| Production, có team filter (`e2e.py`, orchestrator thật, 2 fps pha 0) | 69,0 | 69,0 (0 %) | 2,29 → 2,29 (0 %) |
+| Không team filter (`thr.py`, 2 fps trung bình 15 pha, có mask graphic và cut) | 115,4 | 114,3 (−1,0 %) | 4,12 → 4,10 (−0,5 %) |
+
+- Có team filter, chỉ clip H đổi: mất `em_workwear` 0,5 s, `mcp` thêm 0,5 s (tracker vote đổi theo tập detection); E, G trùng khớp.
+- **Giới hạn của dòng có team filter:** A và D ra 0 s ở cả hai ngưỡng (team filter và visibility floor loại hết detection), nên "0 %" thực chất chỉ dựa trên E, G, H. Đây là một pha 2 fps, nên thay đổi nhỏ nhất thấy được là 0,5 s: "0 %" nghĩa là không brand nào đổi từ 0,5 s trở lên, yếu hơn phép đo 15 pha. Cả 5 clip chạy với `kit=home` (Bradford áo trắng sân nhà); với áo tối màu, team filter có lỗi đã biết (memory "team filter pose-guided torso"), nên kết quả này không áp dụng cho áo khách.
+- Dải [0.20, 0.35) chiếm 19 % detection (3.148 / ~16.400 ở 30 fps, sau khi bỏ detection graphic), nhưng gần như luôn rơi vào frame mà brand đó **đã có** một detection conf cao hơn. Vì đếm theo presence của brand (doc 01 C2), bỏ chúng hầu như không đổi số giây.
+
+**Kiểm bằng mắt** [ĐO-DA, một người gán (Claude), `sheets/band_*.jpg`, `band_labels.json`; mẫu ngẫu nhiên seed 0 từ detection 30 fps]:
+
+| Dải conf | n | Đúng | Sai rõ | Không chắc | Precision (khoảng) | Sai rõ, Wilson 95 % |
+|---|---|---|---|---|---|---|
+| [0.20, 0.35) | 60 | 36 | 5 (8 %) | 19 | 0,60–0,92 | [4; 18] % |
+| [0.35, 0.50) | 30 | 23 | 3 (10 %) | 4 | 0,77–0,90 | [3; 26] % |
+
+- **Giới hạn của phép kiểm này:** một người gán; nhãn **không xét vị trí box** (không có IoU), khác cách chấm của tập test; detection 30 fps liền nhau tương quan nên n hiệu dụng nhỏ hơn 60/30; 33/60 mẫu dải thấp đến từ clip H. Hai dải **không phân biệt được** về thống kê, không phải "đã chứng minh bằng nhau". Đã kiểm 6 ảnh cắt: frame lấy bằng seek trùng frame PTS; box lệch khỏi chữ (vd. mid 18, 28, 29) là do model định vị, không phải do script.
+- **Kết luận:** một phép kiểm khác (không xét IoU, trong miền broadcast) **không lặp lại** con số 9 % của tập test, nhưng cũng không đủ để bác nó. Lý do giữ 0.20 là **độ nhạy thấp**: trên 5 clip, đổi ngưỡng thay đổi số báo cáo 0 % (có team filter) đến −1 % (không team filter). Chốt lại khi có tập T-home đã audit và đo trên full match (02b L2, L13).
+- **Ca đáng chú ý** (đầu vào cho 02b L1, L3):
+  - Emblem giữa ngực dưới cổ áo được gọi `ellgren` (lo 50, 52, 53; mid 21). Lúc đầu gán là sai, sau review đổi thành **không chắc**: Ellgren có thể in đúng ở đó (doc 05 Z6). Cần club xác nhận trước khi coi là lỗi.
+  - Top Notch trên scorebug St Helens còn lọt mask ở 30 fps (2/60); doc 01 E4 đo mask bắt ~95 %.
+  - Nhầm brand rõ: Top Notch trên logo Cedar Court (quần), ASC trên AON, MCP trên số áo, KLG trên sọc dọc và trên một emblem hình chim.
+
+### 8.3 Chưa làm
+
+Toàn bộ danh sách, lý do và điều kiện xong: [02b-logo-backlog.md](02b-logo-backlog.md) (L1–L15). Tóm tắt: verifier SigLIP, calibration, vote theo person track, tiling wide, onboarding, synthetic, kiểm leakage W6, độ nhạy ngưỡng trên full match và các bộ test T-* đều cần nhãn người, dataset gốc hoặc video (đang ở máy Windows), hoặc kết quả của doc 04/05.
