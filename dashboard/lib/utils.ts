@@ -42,6 +42,7 @@ export interface BrandAgg {
   name: string
   totalEmv: number
   totalExposure: number
+  screenSeconds: number | null   // no visibility floor; null if any match predates 2026-11-28
   qualityExposure: number
   avgVisibility: number   // exposure-weighted across matches
   segmentCount: number
@@ -56,7 +57,7 @@ export function aggregateBrands(matches: MatchEntry[]): BrandAgg[] {
       let b = map.get(key)
       if (!b) {
         b = {
-          key, name: l.name, totalEmv: 0, totalExposure: 0, qualityExposure: 0,
+          key, name: l.name, totalEmv: 0, totalExposure: 0, screenSeconds: null, qualityExposure: 0,
           avgVisibility: 0, segmentCount: 0, matchCount: 0, _visW: 0,
         }
         map.set(key, b)
@@ -70,6 +71,14 @@ export function aggregateBrands(matches: MatchEntry[]): BrandAgg[] {
       b.matchCount += 1
     }
   }
+  // Screen seconds from each match's screenSummary (includes matches where the brand was
+  // seen only below the floor, so absent from logos). Unknown if any match predates it.
+  const allHaveScreen = matches.every(m => m.result.screenSummary)
+  map.forEach(b => {
+    b.screenSeconds = allHaveScreen
+      ? matches.reduce((s, m) => s + (m.result.screenSummary!.brands.find(x => x.class === b.key)?.seconds ?? 0), 0)
+      : null
+  })
   return Array.from(map.values())
     .map(({ _visW, ...b }) => ({ ...b, avgVisibility: _visW ? b.avgVisibility / _visW : 0 }))
     .sort((a, b) => b.totalEmv - a.totalEmv)
@@ -99,7 +108,7 @@ export function exportPDF(): void {
 }
 
 export function exportCSV(result: AnalysisResult): void {
-  const header = ['Brand', 'Total Exposure (s)', 'Quality Exposure (s)', 'Avg Visibility', 'Segments', 'Longest Segment (s)', 'EMV (USD)']
+  const header = ['Brand', 'Total Exposure (s)', 'Quality Exposure (s)', 'Avg Visibility', 'Segments', 'Longest Segment (s)', 'EMV (USD)', 'Screen (s)']
   const rows = result.logos.map(l => [
     l.name,
     l.totalExposureSeconds,
@@ -108,6 +117,7 @@ export function exportCSV(result: AnalysisResult): void {
     l.segmentCount,
     l.longestSegmentSeconds,
     l.emvUsd,
+    l.screenSeconds ?? '',
   ])
   const csv = [header, ...rows].map(r => r.join(',')).join('\n')
   const blob = new Blob([csv], { type: 'text/csv' })

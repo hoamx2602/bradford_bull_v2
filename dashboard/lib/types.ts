@@ -11,11 +11,20 @@ export interface LogoResult {
   class: string
   segments: Segment[]
   totalExposureSeconds: number
+  // Presence seconds with no visibility floor (design/07 "Screen seconds"); absent before 2026-11-28.
+  screenSeconds?: number
   qualityExposureSeconds: number
   avgVisibilityScore: number
   segmentCount: number
   longestSegmentSeconds: number
   emvUsd: number
+}
+
+export interface ScreenSecondsSummary {
+  definition: string
+  total: number
+  // every brand seen, incl. brands with nothing above the floor (absent from logos)
+  brands: { class: string; name: string; seconds: number }[]
 }
 
 export interface EventMeta {
@@ -97,6 +106,7 @@ export interface AnalysisResult {
   // Logos on static broadcast graphics (scorebug, watermark): reported apart
   // from kit exposure, never priced.
   broadcastGraphics?: BroadcastGraphicBrand[]
+  screenSummary?: ScreenSecondsSummary
   // Which detector produced this analysis (weights, threshold, class map).
   detector?: {
     backend: string

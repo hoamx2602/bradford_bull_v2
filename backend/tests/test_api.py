@@ -94,6 +94,7 @@ def test_upload_poll_fetch(client, synthetic_video):
     assert len(a["bodyZones"]) == 18
     assert a["metadata"]["placementMultiplier"] == 1.0
     assert a["detector"]["backend"] == "stub"  # orchestrator records provenance
+    assert a["screenSummary"]["total"] == 0 and a["screenSummary"]["brands"] == []
 
     # List + CSV export.
     lst = client.get("/api/analyses").json()

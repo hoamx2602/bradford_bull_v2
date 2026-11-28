@@ -14,6 +14,12 @@
 >   2. **Chất lượng** q ∈ [0,1] có thang tuyệt đối: legibility theo pixel, share-of-voice, và position mềm. Bỏ step-weight.
 >   - Báo cáo ba số minh bạch: *Screen seconds*, *Clean seconds*, *Qualified episodes ≥ 1 s*. Mỗi số đi kèm **CI 95 % bằng cluster-bootstrap** trên một audit người-gán-nhãn.
 > - **Chi phí.** Khoảng 6–8 ngày code, ~10–14 giờ gán nhãn interval (hai người). Compute không đáng kể: chỉ hậu xử lý.
+>
+> **Trạng thái 2026-11-28.**
+> - Giây đếm theo brand (W5) và bỏ `min_segment` (W4) đã xong qua doc 01.
+> - **Screen seconds** đã thêm (người dùng chọn): giây có mặt của brand, không ngưỡng visibility, mỗi brand một lần mỗi frame. Hiện **bên cạnh** giây và EMV hiện tại, không thay thế.
+> - Trên 5 clip [ĐO-DA]: Screen 176 s so với 68,5 s giây báo cáo (Screen là detector presence; precision dưới floor chưa kiểm). Nếu bỏ floor, quality (đầu vào EMV) +59 %; thêm trọng số tuyến tính +41 %; bỏ thêm confidence +91 %.
+> - Đổi số chính chờ nhãn người trên clip held-out (§5). Việc còn lại ở [07b](07b-exposure-backlog.md); kết quả ở §8.
 
 ---
 
@@ -361,3 +367,68 @@ Thí nghiệm phụ (tuỳ chọn, nếu có 10–15 người xem): sau mỗi cl
 - [PR] Angelopoulos, Bates, Fannjiang, Jordan & Zrnic (2023), "Prediction-powered inference", Science 382(6671):669–674, doi:10.1126/science.adi6000; arXiv:2301.09633 — https://arxiv.org/abs/2301.09633 (doc này trích từ trí nhớ)
 - [PR] Künsch, H.R. (1989), "The jackknife and the bootstrap for general stationary observations", Annals of Statistics 17(3):1217–1241, doi:10.1214/aos/1176347265 (doc này trích từ trí nhớ)
 - [PR] Efron, B. & Tibshirani, R. (1993), *An Introduction to the Bootstrap*, Chapman & Hall (sách)
+
+---
+
+## 8. Đã làm và đo lại (2026-11-28)
+
+Nhánh `feat/temporal-timeline`. Script: `bradford_bulls_research/notes/2026-11-28-doc07-exposure-measurements/` (`variants.py`, `e2e.py`). Dữ liệu: `bradford_bulls_data/results/doc07_exposure_2026-11-28/`. Dùng dump của doc 04 (5 clip × 26 s, kit home; RF-DETR, vote tắt, mask đồ hoạ, dt theo PTS, team filter production).
+
+### 8.1 Trạng thái từng điểm yếu
+
+| # | Trạng thái | Ở đâu |
+|---|---|---|
+| W1 Floor 0,02 sai thang | Đo lại (doc 06 §8.2), **chưa đổi**. Đã thêm Screen seconds để thấy floor bỏ bao nhiêu (§8.2) | 07b X1, 06b V1 |
+| W2 QE không có đơn vị | Chưa đổi (§8.3 có số) | 07b X1 |
+| W3 Trọng số 0,5 / 1,0 / 1,2 | Đo (§8.3), chưa đổi | 07b X1 |
+| W4 `min_segment` no-op | **Xong** (doc 01: bỏ min-segment, gap tính bằng giây) | — |
+| W5 Cộng theo instance | **Xong** (doc 01: mỗi brand một lần mỗi frame) | — |
+| W6 Ba định nghĩa "giây" | **Một phần:** timeline không vẽ đồ hoạ (doc 03); AI % location theo brand và facts gồm mọi detection (doc 05); Screen seconds trùng định nghĩa với timeline (không floor) nhưng đếm theo frame. Exposure vẫn có floor | 07b X1 |
+| W7 Clutter / share-of-voice | Chưa làm (cần detector thấy cả logo ngoài 17 class) | 07b X5 |
+| W8 Confidence trong giá trị | Đo (doc 06 §8.2, §8.3 ở đây), chưa đổi | 07b X1 |
+| W9 Trung bình không trọng số | Chưa làm | 07b X6 |
+| W10 Không có CI | Chưa làm (cần audit có nhãn) | 07b X3 |
+| W11 Nhạy với chính sách thời gian | Chưa làm (cần nhãn người) | 07b X2 |
+
+### 8.2 Screen seconds (người dùng chọn) — đã làm
+
+- **Định nghĩa:** Σ dt trên các frame mẫu mà brand có ít nhất một detection live đã qua team filter, **không ngưỡng visibility**, mỗi brand một lần mỗi frame.
+  - Đây là **detector presence**: precision của phần dưới floor chưa được kiểm, ngoài 30 ca ở doc 06 §8.2 (15 rõ, 11 khớp vị trí, 4 không đọc được). Vì vậy Screen − Exposure **không** phải là "số giây floor bỏ nhầm".
+  - Gần với phương án dự phòng §4.4 nhưng khác ba điểm: không có HMM; không đóng gap ≤ 0,5 s (cộng theo frame, nên lệch timeline tới 1,5 s trên clip H, AON 16,0 so với 14,5 s); ngưỡng là confidence chưa hiệu chuẩn của detector (`RFDETR_CONF=0.20`) thay cho `conf ≥ τ_cal` tại precision 0,9.
+- **Ở đâu:**
+  - mỗi logo có `screenSeconds`;
+  - kết quả có khối `screenSummary` (`definition`, `total`, `brands`), gồm cả brand không có detection nào trên ngưỡng (những brand này vắng khỏi `logos`);
+  - file CSV (cả `/export.csv` của API lẫn nút Export CSV trên dashboard) có cột Screen ở cuối;
+  - bảng báo cáo trên dashboard có cột "Screen", kèm một dòng liệt kê brand chỉ thấy dưới ngưỡng. Khi gộp nhiều trận, cột lấy từ `screenSummary` của từng trận, và để trống nếu có trận phân tích trước 2026-11-28.
+- **Không đổi:** `totalExposureSeconds`, quality và EMV.
+- **Vì sao tổng quát:** cột này cho thấy, ở **mỗi trận mới**, floor đang bỏ bao nhiêu giây của từng brand, mà không cần nhãn. Người đọc báo cáo thấy được cả hai con số.
+- **Kiểm:**
+  - `tests/test_screen_seconds.py`: không theo floor, một lần mỗi frame, dùng dt theo PTS, Screen ≥ Exposure mỗi logo, brand dưới ngưỡng vẫn có trong khối tổng;
+  - `test_api` kiểm khối có mặt;
+  - orchestrator thật trên clip H [ĐO-DA, `e2e.py`]: Screen 99,5 s, giây báo cáo 36,5 s, khớp số của `variants.py`.
+
+### 8.3 Các phương án thay floor / trọng số — đo, chưa đổi
+
+[ĐO-DA, `variants.py`; exposure production, chỉ đổi floor, `_duration_weight` và trường visibility]
+
+| Phương án | Tổng giây | Quality (đầu vào EMV) | Quality share: KLG / AON / MCP |
+|---|---|---|---|
+| V0 hiện tại (floor 0,02, bậc thang, vis gồm confidence) | 68,5 s | 2,27 | 41,3 / 0,5 / 9,3 % |
+| V1 bỏ floor | 176,0 s | 3,59 (+59 %) | 29,0 / 8,5 / 12,8 % |
+| V2 V1 + trọng số tuyến tính | 176,0 s | 3,19 (+41 %) | 27,9 / 8,2 / 12,7 % |
+| V3 V2 + bỏ confidence | 176,0 s | 4,33 (+91 %) | 24,6 / 9,4 / 11,9 % |
+
+- **Đọc kết quả:**
+  - Bỏ floor đổi giây nhiều hơn quality, vì detection dưới floor có visibility thấp nên đóng góp ít quality.
+  - Trọng số tuyến tính làm quality **giảm** trong cả hai trường hợp: −6 % khi có floor (2,27 → 2,12), −11 % khi không (3,59 → 3,19). Phần lớn quality nằm trong segment > 5 s (61 % khi có floor, 75 % khi không), nơi bậc thang cho 1,2 còn tuyến tính chỉ cho 1,0. Segment < 1 s được tăng từ 0,5 lên 1,0 nhưng chỉ mang khoảng 5 % quality.
+  - Trong +59 % của việc bỏ floor, khoảng +50 điểm là vis × dt của detection được thêm vào (chưa nhân trọng số: 2,12 → 3,19); phần còn lại do segment dài ra và rơi vào mức 1,2.
+- **Chưa đổi:** người dùng chọn chờ nhãn người. Bộ nhãn §5 (20 clip held-out, ~10 giờ gán nhãn) cần để chọn định nghĩa nào khớp người xem.
+- **Điều kiện chưa phủ:**
+  - 5 clip 720p kit home, một pha lấy mẫu; chạy orchestrator thật mới có clip H;
+  - chưa đo trên trận đầy đủ (doc 06 thấy floor loại 81 % trên 2 trận đầy đủ, so với 74 % trên 5 clip);
+  - bất biến theo fps của Screen seconds chưa chạy lại riêng; doc 01 đo bản tương đương (không floor, vote tắt) chỉ lệch −0,1 % giữa 2 fps và 30 fps;
+  - giá trị EMV tuyệt đối còn phụ thuộc pricing (doc 08), và pricing phải cân lại nếu đổi quality.
+
+### 8.4 Chưa làm
+
+Danh sách, lý do và điều kiện xong: [07b-exposure-backlog.md](07b-exposure-backlog.md).

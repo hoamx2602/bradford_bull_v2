@@ -391,6 +391,7 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
         if structure_summary is not None:
             result["structure"] = {**structure_summary, "graphicDetections": n_graphic}
         result["broadcastGraphics"] = exposure.graphics_summary(graphic_dets)
+        result["screenSummary"] = exposure.screen_summary(live_dets, settings.sample_fps)
         result["detector"] = detector.provenance()
         if team_tracker is not None:
             from app.pipeline.teamid.tracker import team_summary

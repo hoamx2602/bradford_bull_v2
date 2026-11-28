@@ -118,6 +118,7 @@ interface ReportRow {
   name: string
   emv: number
   exposure: number
+  screen?: number
   quality: number
   avgVis: number
   segments: number
@@ -328,13 +329,13 @@ export default function DashboardPage() {
     if (scopeResult) {
       rows = scopeResult.logos.map(l => ({
         key: l.class || l.name, name: l.name, emv: l.emvUsd,
-        exposure: l.totalExposureSeconds, quality: l.qualityExposureSeconds,
+        exposure: l.totalExposureSeconds, screen: l.screenSeconds, quality: l.qualityExposureSeconds,
         avgVis: l.avgVisibilityScore, segments: l.segmentCount,
       }))
     } else {
       rows = aggregateBrands(scopeMatches).map(b => ({
         key: b.key, name: b.name, emv: b.totalEmv,
-        exposure: b.totalExposure, quality: b.qualityExposure,
+        exposure: b.totalExposure, screen: b.screenSeconds ?? undefined, quality: b.qualityExposure,
         avgVis: b.avgVisibility, segments: b.segmentCount, matches: b.matchCount,
       }))
     }
@@ -1229,8 +1230,8 @@ export default function DashboardPage() {
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
                       <tr style={{ borderBottom: '1px solid var(--c-wire)' }}>
-                        {['Brand', 'EMV', 'SoV', 'Exposure', 'Quality Ratio', 'Avg Visibility', 'EMV / s', 'Segments', ...(scopeResult ? [] : ['Matches'])].map(h => (
-                          <th key={h} style={{
+                        {['Brand', 'EMV', 'SoV', 'Exposure', 'Screen', 'Quality Ratio', 'Avg Visibility', 'EMV / s', 'Segments', ...(scopeResult ? [] : ['Matches'])].map(h => (
+                          <th key={h} title={h === 'Screen' ? 'Screen seconds: detector presence of every kept detection, no visibility floor, each brand once per frame. Exposure drops detections below the floor; the precision of those below-floor detections is not verified.' : undefined} style={{
                             textAlign: h === 'Brand' ? 'left' : 'right',
                             padding: '12px 16px', fontSize: 10, fontWeight: 600,
                             letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--c-ghost)',
@@ -1247,6 +1248,7 @@ export default function DashboardPage() {
                           <td className="num" style={{ padding: '11px 16px', textAlign: 'right', color: 'var(--c-spark)', fontWeight: 600 }}>{formatCurrency(r.emv)}</td>
                           <td className="num" style={{ padding: '11px 16px', textAlign: 'right', color: 'var(--c-dim)' }}>{sovDenom ? (r.emv / sovDenom * 100).toFixed(1) : '0.0'}%</td>
                           <td className="num" style={{ padding: '11px 16px', textAlign: 'right', color: 'var(--c-dim)' }}>{formatSeconds(r.exposure)}</td>
+                          <td className="num" style={{ padding: '11px 16px', textAlign: 'right', color: 'var(--c-dim)' }}>{r.screen != null ? formatSeconds(r.screen) : '—'}</td>
                           <td className="num" style={{ padding: '11px 16px', textAlign: 'right', color: 'var(--c-dim)' }}>{r.exposure ? Math.round(r.quality / r.exposure * 100) : 0}%</td>
                           <td className="num" style={{ padding: '11px 16px', textAlign: 'right', color: 'var(--c-dim)' }}>{(r.avgVis * 100).toFixed(0)}%</td>
                           <td className="num" style={{ padding: '11px 16px', textAlign: 'right', color: 'var(--c-dim)' }}>{r.exposure ? formatCurrency(r.emv / r.exposure) : '—'}</td>
@@ -1255,10 +1257,20 @@ export default function DashboardPage() {
                         </tr>
                       ))}
                       {reportRows.length === 0 && (
-                        <tr><td colSpan={9} style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--c-ghost)' }}>No data for the current filters.</td></tr>
+                        <tr><td colSpan={10} style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--c-ghost)' }}>No data for the current filters.</td></tr>
                       )}
                     </tbody>
                   </table>
+                  {scopeResult?.screenSummary && (() => {
+                    const shown = new Set(scopeResult.logos.map(l => l.class))
+                    const hidden = scopeResult.screenSummary.brands.filter(b => !shown.has(b.class))
+                    return hidden.length > 0 ? (
+                      <div style={{ fontSize: 11.5, color: 'var(--c-ghost)', padding: '10px 16px' }}>
+                        Seen only below the visibility floor (Screen seconds, no Exposure / EMV):{' '}
+                        {hidden.map(b => `${b.name} ${formatSeconds(b.seconds)}`).join(' · ')}
+                      </div>
+                    ) : null
+                  })()}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--c-ghost)', padding: '10px 16px 0' }}>
                   SoV = share of voice (brand EMV ÷ scope EMV) · Quality Ratio = visibility-weighted ÷ raw exposure ·

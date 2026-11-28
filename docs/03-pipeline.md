@@ -57,6 +57,7 @@ Một bản ghi JSON đầy đủ (xem `aggregate.build_analysis_result`):
 - `logos[]` — per brand: segments, exposure giây, quality exposure, avg
   visibility, EMV
 - `bodyZones[]` — 18 kit slot với % exposure (xem [Exposure & EMV](05-exposure-emv.md))
+- `screenSummary` — `{definition, total, brands: [{class, name, seconds}]}`: giây có mặt (detector presence) không ngưỡng visibility, gồm cả brand không có trong `logos`; mỗi logo cũng có `screenSeconds`
 - `teamFilter` — `{enabled, kept, dropped, dropRate, policy: {keepUnknown, keepUnassigned}, byState: {target|other|unknown|unassigned: {kept, dropped}}}`; khi filter được bật mà hỏng: `{enabled: false, error}`
 - `detectionTimeline[]` — interval on-screen per brand (drive player timeline)
 - `previewAvailable` / `bodysegAvailable` / `bodysegGroups`

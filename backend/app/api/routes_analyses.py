@@ -326,6 +326,7 @@ def export_csv(analysis_id: str, session: Session = Depends(get_session)):
         [
             "brand", "class", "total_exposure_seconds", "quality_exposure_seconds",
             "avg_visibility_score", "segment_count", "longest_segment_seconds", "emv_usd",
+            "screen_seconds",
         ]
     )
     for logo in a.result_json.get("logos", []):
@@ -334,6 +335,7 @@ def export_csv(analysis_id: str, session: Session = Depends(get_session)):
                 logo["name"], logo["class"], logo["totalExposureSeconds"],
                 logo["qualityExposureSeconds"], logo["avgVisibilityScore"],
                 logo["segmentCount"], logo["longestSegmentSeconds"], logo.get("emvUsd", 0),
+                logo.get("screenSeconds", ""),
             ]
         )
     buf.seek(0)

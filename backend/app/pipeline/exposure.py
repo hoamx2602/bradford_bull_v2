@@ -126,6 +126,7 @@ def aggregate_logos(detections: list[Detection], sample_fps: float,
     default_dt = 1.0 / max(0.1, sample_fps)
     cuts = sorted(cuts)
 
+    screen = screen_seconds(detections, sample_fps)
     by_brand: dict[str, list[Detection]] = defaultdict(list)
     display: dict[str, str] = {}
     raw_classes: dict[str, set[str]] = defaultdict(set)
@@ -157,6 +158,7 @@ def aggregate_logos(detections: list[Detection], sample_fps: float,
                 "rawClasses": sorted(raw_classes[brand_key]),
                 "segments": public_segments,
                 "totalExposureSeconds": round(total_exposure, 1),
+                "screenSeconds": screen.get(brand_key, 0.0),
                 "qualityExposureSeconds": round(quality_exposure, 2),
                 "avgVisibilityScore": round(avg_vis, 2),
                 "segmentCount": len(segments),
@@ -174,6 +176,33 @@ def aggregate_logos(detections: list[Detection], sample_fps: float,
     for i, logo in enumerate(logos):
         logo["id"] = f"logo-{i}"
     return logos
+
+
+def screen_seconds(detections: list[Detection], sample_fps: float) -> dict[str, float]:
+    """Brand presence seconds with NO visibility floor ("Screen seconds", design/07):
+    sum of dt over the sampled frames where the brand has at least one detection.
+
+    Reported next to `totalExposureSeconds` (which drops detections at or below
+    `visibility_floor`) so the report shows what the floor removes; not used for
+    pricing. Pass the kept live detections.
+    """
+    default_dt = 1.0 / max(0.1, sample_fps)
+    by_brand: dict[str, list[Detection]] = defaultdict(list)
+    for d in detections:
+        by_brand[d.brand_key].append(d)
+    return {b: round(sum(dt for _, dt, _ in _brand_frames(ds, default_dt)), 1) for b, ds in by_brand.items()}
+
+
+def screen_summary(detections: list[Detection], sample_fps: float) -> dict:
+    """`screenSummary` block of the analysis result: every brand seen, including
+    brands with no detection above the floor (absent from `logos`). Detector
+    presence: the precision of detections below the floor is not verified."""
+    names = {d.brand_key: d.brand_name for d in detections}
+    secs = screen_seconds(detections, sample_fps)
+    brands = [{"class": b, "name": names[b], "seconds": v} for b, v in sorted(secs.items(), key=lambda kv: -kv[1])]
+    return {"definition": "kept live detections, no visibility floor, each brand once per frame; "
+                          "detector presence, precision below the floor not verified",
+            "total": round(sum(secs.values()), 1), "brands": brands}
 
 
 def graphics_summary(detections: list[Detection]) -> list[dict]:
