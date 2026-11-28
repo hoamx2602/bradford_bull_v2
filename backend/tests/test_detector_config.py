@@ -123,6 +123,7 @@ def test_provenance_reports_what_was_loaded(monkeypatch):
     from app.pipeline import detect_track
 
     # settings say auto/0; the loader stamped what it actually used
+    monkeypatch.delenv("RFDETR_BRAND_VOTE", raising=False)
     settings = Settings(_env_file=None, logo_backend="rfdetr", rfdetr_conf=0.2,
                         rfdetr_variant="auto", rfdetr_resolution=0)
     det = detect_track.LogoDetector.__new__(detect_track.LogoDetector)
@@ -139,6 +140,7 @@ def test_provenance_reports_what_was_loaded(monkeypatch):
     assert prov["confThreshold"] == 0.2
     assert prov["classNames"] == ["Auto-Label-White", "aon_home"]
     assert prov["variant"] == "small" and prov["resolution"] == 896
+    assert prov["brandVote"] is False
 
 
 def test_provenance_never_raises(monkeypatch):
@@ -159,3 +161,28 @@ def test_short_model_path_outside_models_dir_keeps_run_folder(tmp_path):
     from app.config import short_model_path
 
     assert short_model_path(str(tmp_path / "myrun" / "best.pt")) == "myrun/best.pt"
+
+
+def test_tracker_keeps_raw_brand_unless_vote_is_on():
+    from app.pipeline.detect_track import _IoUTracker
+
+    box = (100.0, 100.0, 140.0, 120.0)
+    # the same box seen as klg twice, then as aon (a neighbouring logo linked at 2 fps)
+    for vote, last in ((False, 2), (True, 1)):
+        tr = _IoUTracker(vote=vote)
+        ids = [tr.update([(box, c)])[0] for c in (1, 1, 2)]
+        assert ids[0][0] == ids[1][0] == ids[2][0]  # one track either way
+        assert ids[2][1] == last
+    assert _IoUTracker().vote is False
+
+
+def test_backend_tracker_follows_brand_vote_setting(monkeypatch):
+    from app.pipeline import detect_track
+
+    monkeypatch.delenv("RFDETR_BRAND_VOTE", raising=False)
+    assert Settings(_env_file=None).rfdetr_brand_vote is False
+    be = detect_track._RFDETRBackend.__new__(detect_track._RFDETRBackend)
+    for on in (False, True):
+        be.settings = Settings(_env_file=None, rfdetr_brand_vote=on)
+        be.reset_tracker()
+        assert be._tracker.vote is on

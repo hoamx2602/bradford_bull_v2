@@ -61,7 +61,10 @@ Stage 3 is pluggable via `LOGO_BACKEND`:
 
 - `rfdetr` (default) — fine-tuned RF-DETR `checkpoint_best_ema.pth` (from
   `training/train_colab_rfdetr.ipynb`) via the `rfdetr` package, with a small
-  IoU tracker whose per-track brand vote smooths brand flips.
+  IoU tracker for track ids. Its per-track brand vote is off by default
+  (`RFDETR_BRAND_VOTE=false`): at 2 fps it overwrote correct brand labels
+  (docs/design/03 §8.3). The preview stabilizer still votes, at native fps, for
+  the preview video only.
 - `yolo` — legacy fine-tuned YOLO26m `best.pt` via ultralytics ByteTrack (needs
   ultralytics 8.3.40; not validated on the match split; logs a warning).
 
@@ -72,6 +75,7 @@ LOGO_BACKEND=rfdetr
 RFDETR_MODEL_PATH=runs/rfdetr_matchsplit_r896/checkpoint_best_ema.pth
 RFDETR_VARIANT=auto      # read from training_config.json next to the checkpoint
 RFDETR_CONF=0.20
+RFDETR_BRAND_VOTE=false
 ```
 
 Then install the extra deps (the YOLO path needs none of these):

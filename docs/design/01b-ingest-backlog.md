@@ -8,7 +8,7 @@
 
 | # | Việc | Chặn bởi | Cần gì | Ước lượng | Ưu tiên |
 |---|---|---|---|---|---|
-| B1 | Bias −4,7 % ở 2 fps do brand vote của tracker | Số đo ủng hộ tắt vote (doc 03 §8.3); chờ người dùng đồng ý vì số giây báo cáo tăng ~5 % | Đồng ý + spot-check ~30 ca (03b M2) | 0,5 ngày | Cao |
+| B1 | ~~Bias −4,7 % ở 2 fps do brand vote của tracker~~ | **Xong 2026-11-28:** vote đã tắt sau spot-check (nhãn gốc đúng 22/30, nhãn vote đúng 0/30); tổng giây 5 clip gần như không đổi (+1,7 % trung bình 15 pha [team filter tắt], −0,7 % một lần chạy thật), giây chuyển về đúng brand (doc 03 §8.3) | — | — | — |
 | B2 | E1 trên full match 10 phút; thời gian structure pass trên trận 93 phút | Không có video full match trên Mac (tiền đề T1, doc 11) | Đồng bộ 1 trận full match từ máy Windows | 0,5 ngày sau khi có video | Cao |
 | B3 | Nhãn cut theo đúng giao thức E2 | Nhãn hiện do một người gán, chỉ trên ứng viên | Người thứ hai gán 5 clip + 30 phút full match | ~1,5 giờ label | Trung bình |
 | B4 | C5 phân loại shot (SigLIP + linear probe) | Chưa có nhãn shot | ~300 shot gán nhãn, ≥ 3 trận, ≥ 2 đài | 3 ngày + 2 giờ label | Trung bình |

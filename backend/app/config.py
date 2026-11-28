@@ -175,6 +175,12 @@ class Settings(BaseSettings):
     # reported numbers by 0 % (team filter on) to -1 % (off), so 0.20 stays
     # until an audited test set and a full match decide it (02b L2, L13).
     rfdetr_conf: float = 0.20
+    # Per-track brand majority vote of the RF-DETR IoU tracker. Off since doc 03
+    # §8.3 (2026-11-28): at 2 fps the tracker links neighbouring logos (KLG and
+    # AON on the same shorts) and the vote overwrote correct labels — 30 spot-
+    # checked rewrites: raw label right in 22, voted label right in 0; WAPE vs
+    # 30 fps 11.6 % with the vote, 7.1 % without. True only to reproduce old runs.
+    rfdetr_brand_vote: bool = False
     # category_id of the FIRST brand in the model's output. The training COCO had
     # id 0 = 'logos' placeholder and brands at 1..17, so predicted class_id is
     # 1-indexed into RFDETR_CLASS_NAMES. Set to 0 if your brand names come out

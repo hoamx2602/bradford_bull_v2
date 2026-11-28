@@ -1,6 +1,6 @@
 # 03. Temporal logo tracking & segment formation — đánh giá & giải pháp
 
-> **Trạng thái 2026-11-28.** Phần lớn "hotfix tuần 1" (§6) đã được doc 01 làm: exposure đếm theo brand, không theo `track_id` (T2); gap của exposure bằng giây (T7, còn vài gap tính bằng frame); reset tracker và cắt segment ở shot cut (T8). Doc này làm thêm: timeline dưới player không còn vẽ logo trên đồ hoạ broadcast, cả đường 2 fps lẫn đường preview (T9). Đo vote brand (T10): ở 30 fps vote không đổi giây của brand ≥ 2 s nào, còn ở 2 fps nó làm sai số tăng (WAPE 7,1 % → 11,6 %), nên **số đo ủng hộ bỏ vote**; chưa bỏ vì đổi số báo cáo (~+5 % trên 5 clip, team filter tắt), chờ người dùng quyết. Kết quả ở §8; việc còn lại ở [03b](03b-temporal-backlog.md).
+> **Trạng thái 2026-11-28.** Phần lớn "hotfix tuần 1" (§6) đã được doc 01 làm: exposure đếm theo brand, không theo `track_id` (T2); gap của exposure bằng giây (T7, còn vài gap tính bằng frame); reset tracker và cắt segment ở shot cut (T8). Doc này làm thêm: timeline dưới player không còn vẽ logo trên đồ hoạ broadcast, cả đường 2 fps lẫn đường preview (T9). Vote brand (T10) **đã tắt** sau khi người dùng đồng ý: ở 2 fps nó làm sai số tăng (WAPE 7,1 % → 11,6 %), và trong 30 ca nó đổi brand, nhãn gốc đúng 22 ca còn nhãn vote đúng 0 ca. Tổng giây gần như không đổi: trung bình 15 pha +1,7 % [team filter tắt], một lần chạy orchestrator thật −0,7 %. Brand lớn được thêm giây, còn brand nhỏ bị gán nhầm thì mất giây. Kết quả ở §8; việc còn lại ở [03b](03b-temporal-backlog.md).
 
 > **Tóm tắt.**
 > - **Điểm yếu lớn nhất:** ở 2 fps, tracker logo gần như không giữ được danh tính. Đo bằng chính `_IoUTracker` của RF-DETR path trên 3 clip held-out, **62–79 % track chỉ có một hit** và độ dài trung bình là 1.3–2.2 frame. Ở 10 fps con số này là 38–45 %.
@@ -268,15 +268,15 @@ Nhánh `feat/temporal-timeline` (tách từ `feat/logo-detection-hygiene`). Scri
 
 | # | Trạng thái | Ở đâu |
 |---|---|---|
-| T1 IoU tracker vỡ ở 2 fps | Còn nguyên, nhưng exposure **không còn dựa vào `track_id`**; tracker chỉ còn dùng cho vote brand, và vote chính là nguồn sai số ở 2 fps (§8.3) | 03b M2 |
+| T1 IoU tracker vỡ ở 2 fps | Còn nguyên nhưng **không còn ảnh hưởng số báo cáo**: exposure không dựa vào `track_id` (doc 01), và vote brand đã tắt (§8.3). Tracker chỉ còn cấp `track_id`, và hiện không có nơi nào dùng `track_id` của logo | 03b M8 |
 | T2 Segment theo track, over-count | **Xong** (doc 01 C2): segment cấp brand, giây = union theo frame | doc 01 §8 |
 | T3, T4 ByteTrack của YOLO bỏ hit đầu / `id=None` | Chưa sửa: YOLO là backend legacy (doc 02 §8.1, có cảnh báo); không chạy được trong env RF-DETR để đo | 03b M5, 02b L12 |
 | T5 Flicker, không hợp nhất điểm theo thời gian | Chưa làm: hysteresis/HMM cần ngưỡng từ calibration (02b L4) và nhãn interval | 03b M1 |
 | T6 Nhiễu theo brand ở 2 fps | Đã đo lại ở doc 01 E1 (trung vị 6–19 % theo brand); CI để doc 07 | 01b B9 |
-| T7 Kết quả phụ thuộc fps | **Phần lớn xong** (doc 01): gap của exposure bằng giây, bỏ min-segment. Còn tính bằng frame: `max_age = 3` của tracker (đổi sang giây không giúp, 01b B1), `gap_limit = 2 × frame_dt` của timeline (`timeline.py`), gap 2,5 × dt của Location Breakdown (`location_breakdown.py`) | 01b B1, 03b M9 |
+| T7 Kết quả phụ thuộc fps | **Phần lớn xong** (doc 01): gap của exposure bằng giây, bỏ min-segment. Còn tính bằng frame: `max_age = 3` của tracker (không còn ảnh hưởng số khi vote tắt), `gap_limit = 2 × frame_dt` của timeline (`timeline.py`), gap 2,5 × dt của Location Breakdown (`location_breakdown.py`) | 03b M8, M9 |
 | T8 Không biết shot cut | **Xong** (doc 01 C4): TransNetV2, reset tracker + team vote, cắt segment ở cut | doc 01 §8 |
 | T9 Ba pipeline thời gian lệch nhau | **Một phần**: timeline không còn vẽ detection graphic, cả đường 2 fps lẫn đường preview (§8.2). Còn lệch chủ yếu do visibility floor (doc 06/07), do preview của video ngắn chưa qua team filter, và timeline không cắt ở shot cut | 03b M3, M10 |
-| T10 Vote brand online | Đã đo: vote (online hay offline) không đổi giây ở 30 fps và làm sai số 2 fps tăng; số đo ủng hộ bỏ vote, chờ người dùng quyết (§8.3) | 01b B1, 03b M2 |
+| T10 Vote brand online | **Xong**: đo, spot-check rồi tắt (`RFDETR_BRAND_VOTE=false`, §8.3) | §8.3 |
 | Location facts = Δ giây mỗi detection | **Một phần**: phía tạo đã ghi `durSec = dt` theo PTS (doc 01); phía dùng (`location_breakdown.py`) vẫn lấy `durSec` của fact đầu tiên cho cả vùng và cộng độ dài run, bỏ qua lỗ PTS / giới hạn giữ hình | 03b M9 |
 
 ### 8.2 Timeline không còn vẽ logo trên đồ hoạ broadcast (T9) — đã làm
@@ -299,7 +299,7 @@ Timeline dưới player có hai đường, và cả hai đều vẽ logo trên s
 
 - **Còn lệch:** ở H, Aon 16 s trên timeline nhưng 1,0 s trong báo cáo. Nguyên nhân **chủ yếu** là `VISIBILITY_FLOOR` [ĐO-DA, kiểm ở pha 0, không team filter, nên chỉ là chỉ báo]: Aon còn 4/30 frame trên floor; Paints & Lacquers, Romantica, Ellgren, EM Workwear còn 0 (Romantica và Ellgren: 6,5 s trên timeline, 0 s báo cáo). Phần nhỏ còn lại do timeline nối khoảng mất 1 mẫu và cộng thêm `frame_dt` ở cuối mỗi interval. Bỏ floor cứng là việc của doc 06/07.
 
-### 8.3 Vote brand (T10) — đo; số đo ủng hộ bỏ vote, chưa đổi production
+### 8.3 Vote brand (T10) — đo, kiểm bằng mắt, đã tắt
 
 [ĐO-DA, `vote.py`; chuẩn = cùng pipeline ở 30 fps với cùng kiểu vote; 2 fps, 15 pha; brand ≥ 2 s; mask + cut bật, team filter tắt]
 
@@ -313,7 +313,48 @@ Timeline dưới player có hai đường, và cả hai đều vẽ logo trên s
 - **Ở 2 fps, vote làm sai số tăng:** WAPE 7,1 % → 11,6 %, và bias lệch hẳn về phía âm. Cách giải thích hợp lý nhất [SL]: ở 2 fps box nhảy xa, IoU 0,2 nối nhầm detection của hai brand khác nhau vào một track, rồi vote gán lại một brand cho cả hai, làm mất frame của brand kia.
 - "Không vote = 0 %" không phải phép đo: trung bình 15 pha của Σ dt đúng bằng tổng ở 30 fps khi nhãn mỗi frame cố định. Vì vậy chỉ số bias chỉ phát hiện được việc vote viết lại nhãn; WAPE và khoảng theo pha mới cho thấy sai số lấy mẫu.
 - Doc 01 §8.2 ghi −4,0 % cho vote online; con số đó đo bằng helper map tên class sai (doc 02 review, mục 4). Với tên đúng là −4,7 %. Đã ghi vào 01b B1.
-- **Khuyến nghị:** tắt vote ở đường analytics (giữ tracker nếu cần cho việc khác). Số giây báo cáo ở 2 fps sẽ tăng khoảng 5 % (1/0,953) trên 5 clip này, đo với team filter tắt và chỉ trên brand ≥ 2 s. Chưa đổi vì đây là thay đổi số gửi khách: cần người dùng đồng ý, và nên kiểm nhanh bằng mắt vài chục ca vote đổi brand ở 2 fps (03b M2).
+- **Kiểm bằng mắt các ca vote đổi brand** [ĐO-DA, `vote_check.py`; nhãn: `vote_flips_labels.json`, ảnh: `sheets/vote_flips.jpg`, `vote_flips_zoom.jpg`]. Ở 2 fps (15 pha, 5 clip), vote đổi brand của 1 340 detection live trên tổng 16 075 detection live ở 30 fps (mỗi detection thuộc đúng một pha), tức 8,3 % (`vote_live_denom.py`; `vote_check.py` gộp box làm tròn trùng nhau nên đếm 1 333). Con số này đếm **trước** floor và team filter; phần lớn các ca này không lọt vào số báo cáo. Cặp hay gặp nhất: `klg → asc_group` (241), `aon → klg` (113), `asc_group → klg` (60). Chọn ngẫu nhiên 30 ca (seed 0). Theo clip: A 1, G 7, H 22, gần đúng tỷ lệ flip của từng clip (A 100, D 13, E 12, G 261, H 954).
+
+| Kết luận | Số ca |
+|---|---|
+| Nhãn gốc của detector đúng (đọc rõ logo trong box) | 22 |
+| Nhãn vote chắc chắn sai (brand đó nằm ở chỗ khác trên áo), nhãn gốc hợp lý nhưng không đọc rõ | 3 |
+| Không đọc được cả hai | 5 |
+| **Nhãn vote đúng** | **0** (cận trên Wilson 95 % trên 25 ca đọc được: 13,3 %) |
+
+  Giới hạn của mẫu:
+  - Mẫu tập trung ở clip H (KLG/AON trên quần), và các ca không độc lập: vài ô cách nhau dưới 1 s, có thể cùng một track.
+  - Người duyệt cũng là người đề xuất thay đổi, và ô ảnh in sẵn cả hai nhãn (không mù).
+  - Bảng nhãn không có lựa chọn "nhãn vote đúng" hay "cả hai sai"; con số 0 được suy ra.
+
+  Một reviewer độc lập đã xem lại cả 30 ô và không thấy ô nào nhãn vote đúng.
+
+  Cơ chế thấy trên ảnh: ở 2 fps, IoU tracker nối logo KLG và AON trên cùng một quần, hoặc ACS và KLG kề nhau, vào một track. Vote sau đó ghi đè nhãn đúng, kể cả ca detector chắc 0,9. Lỗi này cùng họ với cơ chế T10 dự đoán (nối logo kề nhau), nhưng không phụ thuộc vote online hay offline (offline cũng có WAPE 11,7 %).
+- **Đã tắt:** `Settings.rfdetr_brand_vote = False` (env `RFDETR_BRAND_VOTE`). `_IoUTracker` vẫn cấp `track_id` nhưng trả class của detector; `result.detector.brandVote` ghi lại chế độ đã chạy. Analysis cũ không có trường này đều đã chạy **có** vote. Bật lại chỉ để tái hiện analysis cũ. Preview stabilizer (`annotate.py`) vẫn vote brand ở fps gốc: nó chỉ ảnh hưởng video preview và timeline của video ngắn, không ảnh hưởng số báo cáo; ở 30 fps vote không đổi giây của brand ≥ 2 s nào. Test: 2 test mới trong `tests/test_detector_config.py`, tổng 101 test pass.
+- **Ảnh hưởng tới số báo cáo** [ĐO-DA, `e2e.py`, orchestrator thật, team filter bật, cặp `RFDETR_BRAND_VOTE=true/false` trên cùng code]:
+
+| Clip | Giây báo cáo, có vote | Không vote | Brand thay đổi (≥ 0,25 s) |
+|---|---|---|---|
+| A, D | 0 | 0 | — (team filter loại hết, như doc 02) |
+| E | 19,0 s | 19,0 s | không có |
+| G | 13,5 s | 13,0 s | ASC Group 1,5 → 1,0 s |
+| H | 36,5 s | 36,5 s | KLG 13,0 → 14,0; MCP 4,5 → 5,5; Top Notch 4,5 → 5,0; Paints & Lacquers 2,0 → 0; EM Workwear 0,5 → 0 |
+| **Tổng** | **69,0 s** | **68,5 s (−0,7 %)** | |
+
+  Bản trước của mục này dự báo "+5 %", nhưng con số đó có hai giới hạn [ĐO-DA, `vote_why.py`, cùng replay với `vote.py`: team filter tắt, floor bật, 2 fps]:
+
+| Phạm vi | Có vote | Không vote | Thay đổi |
+|---|---|---|---|
+| Chỉ brand ≥ 2 s, trung bình 15 pha (con số "+5 %" cũ) | 102,5 s | 107,5 s | +4,9 % |
+| Mọi brand, trung bình 15 pha | 115,4 s | 117,3 s | **+1,7 %** (chuẩn 30 fps: 117,2 s) |
+| Mọi brand, pha 0 | 116,5 s | 115,5 s | −0,9 % |
+
+  - **Chỉ đếm brand ≥ 2 s.** Vote không chỉ làm mất giây (gộp hai brand vào một frame). Nó còn **tạo** giây cho brand nhỏ hoặc brand sai, và chỉ số "≥ 2 s" không thấy phần này.
+  - **Một pha không đại diện.** E2E chỉ chạy một pha lấy mẫu. Trong 15 pha, tắt vote làm giảm tổng ở đúng một pha (−1,0 s); các pha còn lại từ 0 đến +4,0 s. Vậy −0,7 % gần với trường hợp xấu nhất, không phải mức điển hình.
+
+  Thay đổi đáng kể là **giây chuyển về đúng brand**: ở H, KLG +7,7 %, MCP +22 %, Top Notch +11 %; Paints & Lacquers và EM Workwear về 0. 2 s Paints & Lacquers khi có vote đến từ detection của brand khác bị vote đổi nhãn: theo cặp flip, chủ yếu từ MCP, AON, KLG, Top Notch (22 / 19 / 18 / 6 ca, gộp mọi clip và pha, team filter tắt). Ví dụ ở ô 17 và 28. Brand này biến mất khi tắt vote, khớp với việc nó không có frame nào trên floor (§8.2).
+
+  EMV chưa đo (`audience_size = 0` nên `emvUsd` = 0). Chỉ 3/5 clip có số khác 0, tổng 130 s; cần đo lại trên trận đầy đủ (01b B2).
 
 ### 8.4 Chưa làm
 

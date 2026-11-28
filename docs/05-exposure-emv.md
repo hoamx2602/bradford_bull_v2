@@ -39,8 +39,11 @@ Quality Exposure (giây)            = Σ segment: duration_weight(presence) × �
 - Bản cũ lệch +38 % ở 2 fps so với 30 fps. Nguyên nhân chính là cộng giây theo
   **từng track** (track vỡ → mỗi mảnh cộng thêm một khoảng dt), cộng với
   `MIN_SEGMENT_SECONDS = 0.5` cắt mạnh bản 30 fps làm chuẩn (ở 2 fps nó không lọc
-  gì). Bản mới bỏ cả hai: lệch −4.0 % ở 2 fps, phần còn lại do brand vote của
-  tracker (doc 01 §8.2, 01b B1).
+  gì). Bản mới bỏ cả hai: lệch −4.7 % ở 2 fps, phần còn lại do brand vote của
+  tracker. Vote đã tắt 2026-11-28 (`RFDETR_BRAND_VOTE=false`): nó nối logo kề
+  nhau ở 2 fps và ghi đè nhãn đúng. Tổng giây gần như không đổi (5 clip: trung
+  bình 15 pha +1,7 % [team filter tắt], một lần chạy thật −0,7 %); brand lớn tăng, brand nhỏ bị gán
+  nhầm giảm. EMV chưa đo (design/03 §8.3).
 - **Số báo cáo đổi:** trên 5 clip ở 2 fps, tổng giây giảm 25 % (153 → 115 s) còn
   EMV tăng 7 %, theo clip từ −11 % đến +20 %: segment cấp brand dài hơn nên rơi
   vào bậc trọng số 1.0/1.2 nhiều hơn (doc 01 §8.6). Báo cáo trước 2026-11-27

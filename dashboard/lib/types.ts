@@ -100,6 +100,7 @@ export interface AnalysisResult {
     classNames: string[]
     variant?: string
     resolution?: number | null
+    brandVote?: boolean  // absent on analyses before 2026-11-28 = vote was on
     imgsz?: number
   }
 }

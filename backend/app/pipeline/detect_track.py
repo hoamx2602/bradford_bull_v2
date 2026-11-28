@@ -2,9 +2,9 @@
 
 Runs the fine-tuned logo detector on each sampled frame. Two backends
 (config.logo_backend), both returning the same `Detection` lists:
-  * "rfdetr" (default) — the pinned RF-DETR .pth checkpoint plus `_IoUTracker`,
-               whose per-track brand vote smooths brand flips. DETR has no NMS
-               and no built-in tracker.
+  * "rfdetr" (default) — the pinned RF-DETR .pth checkpoint plus `_IoUTracker`
+               for track ids. DETR has no NMS and no built-in tracker. The
+               tracker's brand vote is off (rfdetr_brand_vote, doc 03 §8.3).
   * "yolo"   — legacy fine-tuned YOLO26m via ultralytics, built-in ByteTrack.
 
 `LogoDetector.provenance()` records which weights, threshold and class map
@@ -52,25 +52,30 @@ class _IoUTracker:
     frame here, and its Kalman/motion model assumes ~30fps continuity that the
     2fps analytics sampling violates. This is a deterministic stand-in: match
     each detection to the highest-IoU surviving track above `iou_thr`, keep its
-    id, and start a fresh id otherwise. Tracks persist for `max_age` frames so a
-    one-frame miss doesn't split an exposure event.
+    id, and start a fresh id otherwise. Tracks persist for `max_age` frames
+    across short misses. Exposure no longer uses these ids (doc 01, brand-level
+    presence), so with the vote off they are informational.
+
+    `vote=True` replaces each detection's brand by its track's majority brand.
+    Off by default: at 2 fps a track can jump between neighbouring logos, and
+    the vote then overwrites correct labels (doc 03 §8.3).
     """
 
-    def __init__(self, iou_thr: float = 0.2, max_age: int = 3):
+    def __init__(self, iou_thr: float = 0.2, max_age: int = 3, vote: bool = False):
         from collections import Counter
 
         self._Counter = Counter
         self.iou_thr = iou_thr
         self.max_age = max_age
+        self.vote = vote
         self._tracks: list[dict] = []  # {id, box, missed, votes:Counter}
         self._next_id = 1
 
     def update(self, dets: list[tuple]) -> list[tuple[int, int]]:
         """dets: list of (xyxy, class_id) in detection order.
 
-        Returns (track_id, voted_class_id) per detection. The voted class is the
-        majority brand over the track's life, so a single off-frame misread (DETR
-        flipping e.g. klg<->mcp) doesn't change the reported brand.
+        Returns (track_id, class_id) per detection: the detector's own class, or
+        the track's majority class so far when `vote` is on.
         """
         boxes = [d[0] for d in dets]
         out: list[tuple[int, int]] = [(-1, dets[i][1]) for i in range(len(dets))]
@@ -91,7 +96,8 @@ class _IoUTracker:
             tr["box"] = boxes[di]
             tr["missed"] = 0
             tr["votes"][dets[di][1]] += 1
-            out[di] = (tr["id"], tr["votes"].most_common(1)[0][0])
+            cls = tr["votes"].most_common(1)[0][0] if self.vote else dets[di][1]
+            out[di] = (tr["id"], cls)
             matched_det.add(di)
             matched_trk.add(ti)
         # Age / evict tracks that went unmatched this frame.
@@ -206,10 +212,13 @@ class _RFDETRBackend:
         # Brand names for class ids, chosen when the model was loaded (the run's
         # own training_config.json, or the legacy config list + offset).
         self.class_names = getattr(self.model, "logolens_class_names", None)
-        self._tracker = _IoUTracker()
+        self._tracker = self._new_tracker()
+
+    def _new_tracker(self) -> _IoUTracker:
+        return _IoUTracker(vote=self.settings.rfdetr_brand_vote)
 
     def reset_tracker(self) -> None:
-        self._tracker = _IoUTracker()
+        self._tracker = self._new_tracker()
 
     def _predict(self, frame):
         import cv2
@@ -227,7 +236,7 @@ class _RFDETRBackend:
             tracked = [(-1, raw_cls[i]) for i in range(n)]
         rows: list[RawBox] = []
         for i in range(n):
-            track_id, cls_id = tracked[i]            # cls_id = voted brand on the tracked path
+            track_id, cls_id = tracked[i]            # voted brand only if rfdetr_brand_vote
             if self.class_names is not None and 0 <= cls_id < len(self.class_names):
                 raw = self.class_names[cls_id]
             else:
@@ -295,7 +304,8 @@ class LogoDetector:
             conf = s.rfdetr_conf
             model = getattr(self.backend, "model", None)
             extra = {"variant": getattr(model, "logolens_variant", None),
-                     "resolution": getattr(model, "logolens_resolution", None)}
+                     "resolution": getattr(model, "logolens_resolution", None),
+                     "brandVote": s.rfdetr_brand_vote}
         else:
             path = s.resolved_model_path()
             names = [v for _, v in sorted(getattr(self.backend, "names", {}).items())]

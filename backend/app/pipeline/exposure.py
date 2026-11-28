@@ -8,9 +8,9 @@ tracker ID.
   above `visibility_floor` (dt_i = real PTS gap to the next sample). Uniform
   sampling makes this an unbiased estimator of on-screen time *given fixed
   per-frame labels*: −0.1 % at 2 fps vs 30 fps with tracker vote, floor, cuts
-  and mask off. As shipped (with the IoU tracker's brand vote) it measured
-  −4.0 % at 2 fps (doc 01 §8.2); the vote is the cause (backlog 01b B1). Two
-  players showing the same sponsor in one frame count once.
+  and mask off. With the IoU tracker's brand vote it measured −4.7 % at 2 fps
+  (doc 03 §8.3); the vote is now off (rfdetr_brand_vote), which removes that
+  bias. Two players showing the same sponsor in one frame count once.
 - Segments are brand-level runs: consecutive visible samples, bridging absences
   ≤ `segment_gap_seconds` (seconds, not samples) and broken at shot cuts. They
   replace the old per-track segments, whose count and length depended on how
