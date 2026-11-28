@@ -19,7 +19,7 @@ from app.pipeline import (
     aggregate, exposure, frames, ingest, pricing, sharpness, timeline, visibility,
 )
 from app.pipeline.bodyzones import BodyZoneAccumulator
-from app.pipeline.structure import finish_structure
+from app.pipeline.structure import finish_structure, tag_preview_graphics
 from app.storage import get_storage
 
 log = logging.getLogger("app.pipeline")
@@ -223,10 +223,11 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
 
         # 6. Render the smooth annotated preview — full-fps detection on every
         #    frame (like the reference notebook). Its detections also drive the
-        #    timeline, so bars match the boxes exactly. Falls back to the 2fps
-        #    analytics detections for the timeline if the preview is disabled.
+        #    timeline, so bars match the boxes exactly. Otherwise the timeline
+        #    uses the 2fps live detections: logos on broadcast graphics are not
+        #    kit exposure and must not show as bars (doc 03 T9).
         preview_key = None
-        timeline_dets = all_dets
+        timeline_dets = live_dets
         timeline_fps = settings.sample_fps
         if settings.preview_enabled:
             _update(P_PRICING, "preview", "Rendering annotated video")
@@ -266,6 +267,7 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
                 )
                 preview_covers_all = duration <= preview_secs + 1.0
                 if preview_covers_all:
+                    tag_preview_graphics(structure, preview_dets, meta.fps)
                     timeline_dets = preview_dets
                     timeline_fps = meta.fps
 

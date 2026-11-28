@@ -250,7 +250,27 @@ def finish_structure(structure: StructurePass | None, detections: list[Detection
         log.warning("structure results ignored: %s", exc)
         for d in detections:
             d.context = "live"
+        structure.masks = overlay.OverlayMasks()  # keep the preview timeline consistent
         return [], 0, {"error": str(exc)}
+
+
+def tag_preview_graphics(structure: StructurePass | None, detections: list[Detection],
+                         fps: float) -> int:
+    """Tag graphics on the full-fps preview detections that drive the timeline
+    of short videos (doc 03 T9). Each preview frame stands for 1/fps seconds, so
+    the "static for >= N s" rule stays in seconds. No-op when the pass did not
+    finish; never raises (the preview is cosmetic)."""
+    if structure is None or structure.alive or not detections:
+        return 0
+    try:
+        for d in detections:
+            d.dt = 1.0 / max(0.1, fps)
+        return structure.tag_graphics(detections)
+    except Exception as exc:
+        log.warning("preview graphics not tagged: %s", exc)
+        for d in detections:
+            d.context = "live"
+        return 0
 
 
 def cut_between(cuts: Sequence[float], t_prev: float | None, t: float) -> bool:

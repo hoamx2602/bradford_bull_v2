@@ -274,8 +274,11 @@ def test_finish_structure_never_raises():
 
     d = _det(1.0, (0, 0, 10, 10))
     d.context = "graphic"
-    cuts, n, summary = finish_structure(_Broken(), [d], 4.0)
+    broken = _Broken()
+    cuts, n, summary = finish_structure(broken, [d], 4.0)
     assert cuts == [] and n == 0 and "decoder died" in summary["error"] and d.context == "live"
+    # masks are dropped, so the preview timeline is not tagged either (doc 03 T9)
+    assert broken.masks.mean_coverage() == 0.0
 
 
 def test_transition_scorer_matches_upstream_windowing():

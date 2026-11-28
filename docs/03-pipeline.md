@@ -45,7 +45,7 @@ job vẫn hoàn thành.
 | **Analytics** (sampled) | EMV/exposure — rẻ, đủ chính xác về thời lượng | `SAMPLE_FPS` (2 fps) |
 | **Preview** (full-fps) | Video mượt để xem lại, box dính sát logo | mọi frame, cap `PREVIEW_MAX_FRAMES` |
 
-Timeline per-brand trên player lấy từ pass preview để khớp box từng frame.
+Timeline per-brand trên player lấy từ pass preview để khớp box từng frame khi preview phủ hết video, sau khi tag logo trên đồ hoạ broadcast bằng mask của structure pass; video dài hơn thì lấy từ detection 2 fps **live**. Cả hai đường bỏ logo graphic. Timeline không áp visibility floor (và đường preview chưa qua team filter) nên có thể dài hơn số giây báo cáo (doc 03 §8.2).
 
 > Lưu ý: pass preview hiện **không** chạy team filter — box hiển thị mọi logo
 > detect được. Con số EMV/exposure thì luôn đã filter.

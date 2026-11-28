@@ -7,6 +7,13 @@ apply the visibility floor / min-segment filtering that the business metric uses
 
 Adjacent sampled hits of the same brand are merged into one interval (a small
 gap tolerance bridges a single dropped frame so bars don't fragment).
+
+Detections tagged context="graphic" (scorebug, watermark) are skipped: they
+are not kit exposure (doc 03 T9). The orchestrator passes the live 2 fps
+analytics detections, or, when the preview spans the whole video, the
+preview's detections after `structure.tag_preview_graphics`. Preview
+detections are NOT team-filtered, so on short videos the bars follow the
+boxes drawn on the video, not the reported numbers (03b M3).
 """
 from __future__ import annotations
 
@@ -25,6 +32,8 @@ def build_detection_timeline(detections: list[Detection], fps: float) -> list[di
     times_by_brand: dict[str, list[float]] = defaultdict(list)
     names: dict[str, str] = {}
     for d in detections:
+        if d.context == "graphic":  # broadcast furniture, not kit exposure
+            continue
         times_by_brand[d.brand_key].append(d.t)
         names[d.brand_key] = d.brand_name
 
