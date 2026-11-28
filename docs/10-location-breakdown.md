@@ -75,9 +75,9 @@ Khi phân tích, mỗi detection (lấy mẫu 2 fps) lưu một fact:
 | Factor | Công thức | Ý nghĩa |
 |---|---|---|
 | **Size** | `sqrt(box_area / frame_area)` | Logo lớn → cao hơn (sqrt để logo cực lớn không áp đảo) |
-| **Position** | `exp( −dist_tâm² / (0.3·W)² )` | Gaussian: giữa khung = 1.0, góc ≈ 0.1 |
-| **Clarity** | confidence của detector | Logo rõ/nét → cao hơn |
-| **OBB** | `area_HBB / area_OBB` | Phạt logo nghiêng; = 1.0 với model HBB hiện tại |
+| **Position** | `exp( −dist_tâm² / (0.3·W)² )` | Gaussian, σ theo chiều rộng cho cả hai trục. Khung 16:9: giữa = 1,0; giữa mép trên/dưới 0,415; giữa mép trái/phải 0,062; góc 0,026 |
+| **Clarity** | confidence của detector | Chưa hiệu chỉnh và lệch theo brand (cùng cỡ logo, median 0,28–0,74 giữa các brand, design/06 W2); không phải thước đo độ nét |
+| **OBB** | hằng 1,0 | Model HBB. Công thức `area_HBB / area_OBB` trong đặc tả luôn ≥ 1, tức là thưởng chứ không phạt logo nghiêng, nên không bật (design/06 W5) |
 
 ### 3.3 Frame weight (theo criteria đang bật)
 

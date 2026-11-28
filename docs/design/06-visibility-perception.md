@@ -16,6 +16,13 @@
 >   - so sánh cặp kết hợp Bradley–Terry/ASAP;
 >   - gaze qua webcam (WebGazer).
 > - **Chi phí.** Khoảng 18–20 ngày công cộng 2–4 tuần chờ ethics approval. Compute thêm trên MPS gần như bằng 0 với gaze proxy hình học; UNISAL là tuỳ chọn.
+>
+> **Trạng thái 2026-11-28.** Đo lại W1/W2 trên pipeline hiện tại (5 clip, RF-DETR, mask, team filter production) [ĐO-DA]:
+> - Floor 0,02 loại **74 %** detection live đã qua team filter (59–100 % theo clip). Bỏ floor thì tổng giây báo cáo 68,5 → 176 s.
+> - Thị phần **giây** báo cáo đổi mạnh: KLG 34,3 → 17,6 %, AON 1,5 → 13,1 %.
+> - Kiểm bằng mắt 30 detection dưới floor (mỗi track một ca): 15 rõ là logo đúng brand, 11 khớp vị trí của brand trên áo, 4 không đọc được.
+>
+> **Chưa đổi:** thay floor là quyết định chung với doc 07 (định nghĩa "giây"), cần người dùng duyệt. Đã sửa các mô tả sai trong code và docs (góc khung 0,026 chứ không phải 0,1; chiều của OBB penalty; confidence không phải độ nét; comment ngưỡng). VQS v2 và nghiên cứu với người xem nằm ở [06b](06b-visibility-backlog.md). Kết quả ở §8.
 
 ---
 
@@ -31,7 +38,7 @@
 | Position | `visibility.py:27-31` | `exp(-d² / (0.3·W)²)`, d = khoảng cách tâm box tới tâm khung hình (px) | σ dùng **W cho cả hai trục**; không có hệ số 2 ở mẫu nên σ hiệu dụng = 0,212·W |
 | Clarity | `visibility.py:49` | `det.conf` (YOLO hoặc RF-DETR) | ngưỡng detector 0,25 cho YOLO (`config.py:175`), 0,20 cho RF-DETR (`config.py:159`) |
 | OBB | `visibility.py:19`, `:50` | hằng `1.0` | docstring `:10-11` và `bradford_bulls_research/notes/LOGOS_Exposure_Pricing_Algorithm.md:33` ghi `area_HBB/area_OBB` |
-| Tích | `visibility.py:51` | clamp [0,1] của tích 4 thừa số | `visibility_score()` (`:34-36`) lặp lại logic, không nơi nào gọi |
+| Tích | `visibility.py`, `annotate` | clamp [0,1] của tích 4 thừa số | `visibility_score()` từng lặp lại logic này (đã bỏ 2026-11-28, §8.3); số dòng trong bảng là của bản trước 2026-11-28 |
 
 Các thành phần được lưu riêng trên `Detection` (`datatypes.py:30-38`). Chúng cũng được lưu thành "facts" theo từng detection có body zone (`orchestrator.py:149-165`), để tính lại AI % (`location_breakdown.py:49-60`). Hàm `annotate` được gọi **trước** team filter (`orchestrator.py:121`).
 
@@ -583,3 +590,88 @@ Các phụ thuộc cần lưu ý:
 - [V] YouGov, "How to amplify sponsorship value with fan data" (BIS, BIS-X ≤ 15 %) — https://yougov.com/en-gb/guides/53559-how-to-amplify-sponsorship-value-with-fan-data
 - [V] Relo Metrics qua AdExchanger — https://www.adexchanger.com/tv/how-this-analytics-startup-a-spinoff-of-gumgum-tackles-sports-sponsorship-measurement/ ; SVG 2023 — https://www.sportsvideo.org/2023/11/09/relo-metrics-offers-tool-to-help-sponsor-valuation-across-multiple-teams-placements/
 - [V] Zoomph FAQ — https://zoomph.com/?p=56493
+
+---
+
+## 8. Đã làm và đo lại (2026-11-28)
+
+Nhánh `feat/temporal-timeline`. Script: `bradford_bulls_research/notes/2026-11-28-doc06-visibility-measurements/vis_floor.py`, chạy trên dump của doc 04 (5 clip × 26 s, kit home; RF-DETR, vote tắt, mask đồ hoạ, dt theo PTS). Dữ liệu: `bradford_bulls_data/results/doc06_visibility_2026-11-28/vis_floor.json`.
+
+### 8.1 Trạng thái từng điểm yếu
+
+| # | Trạng thái | Ở đâu |
+|---|---|---|
+| W1 Thang tuỳ ý + floor cứng | **Đo lại trên pipeline hiện tại, chưa đổi** (§8.2). Thay floor đổi số báo cáo rất lớn và phụ thuộc cách doc 07 định nghĩa "giây" | 06b V1, doc 07 |
+| W2 Confidence ≠ visibility | Đo lại tác động lên thị phần (§8.2), chưa đổi; quyết cùng W1 | 06b V1 |
+| W3 Gaussian vị trí | **Một phần:** docstring sửa đúng giá trị thật (góc 0,026, mép trái/phải 0,062), có test. Thay bằng proxy điểm nhìn cần dữ liệu gaze | 06b V5, V4 |
+| W4 Size tuyến tính | Chưa làm (cần fit ngưỡng nhận diện ở Study A) | 06b V5, V4 |
+| W5 OBB penalty ngược | **Một phần:** docstring nói rõ công thức trong đặc tả là phần thưởng, không bật; hằng vẫn là 1,0 | 06b V5 |
+| W6 Thiếu yếu tố | Độ nét crop (`f_sharp`) đã được ghi từ doc 01, chưa dùng. Che khuất, tương phản, clutter chưa làm | 06b V6, V7, V10 |
+| W7 Duration weight bậc thang | Chưa đổi; thuộc doc 07 | doc 07 |
+| W8 Không có ground truth người | Chưa làm (ethics + app nghiên cứu) | 06b V2–V4 |
+| W9 Brand familiarity | Chưa làm (lớp valuation riêng) | 06b V10 |
+| W10 Hai đường tính | Còn: AI % location (doc 05, giờ theo brand) không áp floor, exposure thì áp | 06b V1, 03b M9 |
+
+### 8.2 Floor và confidence trên pipeline hiện tại (W1, W2) — đo, chưa đổi
+
+[ĐO-DA, `vis_floor.py`; giây = exposure production (mỗi brand đếm một lần mỗi frame); không có nhãn người]
+
+| Chính sách team filter | Detection live | ≤ floor | Giây có floor (hiện tại) | Giây không floor |
+|---|---|---|---|---|
+| production (`target`) | 667 | 74,1 % | 68,5 s | 176,0 s |
+| T1a (`target` + `unknown`, doc 04) | 1 036 | 71,5 % | 116,0 s | 266,0 s |
+
+- Theo clip (production): A 0 → 11,0 s; D 0 → 0,5 s (chỉ 1 detection); E 19,0 → 36,5 s; G 13,0 → 28,5 s; H 36,5 → 99,5 s. Tỉ lệ dưới floor: A 100 %, D 100 %, E 67 %, G 59 %, H 76 %.
+- "Production" ở đây là `TEAM_KEEP_UNKNOWN=false` trong `backend/.env`. Clone mới không có `.env` sẽ chạy theo mặc định của code, tức hàng T1a.
+
+**Thị phần giây báo cáo** (cái báo cáo hiển thị), production:
+
+| Brand | Có floor (hiện tại) | Không floor |
+|---|---|---|
+| KLG | 34,3 % | 17,6 % |
+| ASC Group | 25,5 % | 12,8 % |
+| MCP | 10,9 % | 13,6 % |
+| Top Notch | 10,9 % | 7,7 % |
+| Paints & Lacquers | 9,5 % | 11,6 % |
+| AON | 1,5 % | 13,1 % |
+| Romantica | 1,5 % | 7,4 % |
+| EM Workwear | 0 % | 2,8 % |
+
+**Thị phần Σ vis × dt** (đầu vào quality; Σ theo detection nên đếm trùng khi nhiều cầu thủ cùng mang một brand trong một frame):
+
+| Brand | Có floor | Không floor | Không floor, bỏ confidence |
+|---|---|---|---|
+| KLG | 38,6 % | 29,2 % | 25,9 % |
+| ASC Group | 23,0 % | 17,2 % | 16,2 % |
+| MCP | 8,7 % | 14,9 % | 14,1 % |
+| AON | 0,9 % | 7,9 % | 9,2 % |
+| Romantica | 1,8 % | 4,1 % | 5,5 % |
+| EM Workwear | 0 % | 1,1 % | 1,7 % |
+
+- **Cơ chế:**
+  - VQS là tích các thừa số không đơn vị, nên một ngưỡng tuyệt đối cắt theo cả **kích thước vị trí** lẫn **confidence của từng class**.
+  - Trên 5 clip, size p50 chỉ chênh 0,019–0,045 giữa các brand, còn conf p50 chênh 0,30–0,84. EM Workwear (conf 0,30) bị cắt chủ yếu vì confidence; AON (size 0,025, conf 0,63) bị cắt 98 % vì cả hai.
+  - Brand nào thiệt vì vậy phụ thuộc detector (độ tự tin của từng class) và thành phần shot của trận. Chiều của hiệu ứng giống nhau trên hai pipeline và hai tập dữ liệu (2 trận đầy đủ, DB cũ ở §2.1: AON 10,1 % không floor → 5,5 % có floor; 5 clip ở đây). 5 clip này là một phần của 7 clip chẩn đoán ở §1.3, nên đây chưa phải bằng chứng độc lập, và chưa kiểm trên trận held-out.
+- **Confidence riêng** (so cột "không floor" với "không floor, bỏ confidence"): bỏ confidence đổi thị phần ít hơn bỏ floor, và không cùng chiều với mọi brand (KLG 29,2 → 25,9 %, AON 7,9 → 9,2 %, MCP 14,9 → 14,1 %).
+- **Floor đang loại gì** [ĐO-DA, `below_floor_sheet.py`, nhãn `below_floor_labels.json`; một người, không mù]: 30 detection dưới floor, mỗi track một ca, trong 374 track. Kết quả: 15 rõ là logo đúng brand, đúng vị trí trên áo Bradford; 11 mờ hoặc nhỏ nhưng khớp vị trí của brand; 4 không đọc được hoặc có thể không phải logo. Tức floor chủ yếu loại **logo thật nhỏ hoặc mờ**, không phải nhận diện sai. Nhưng 24/30 ca đến từ clip H.
+- **Vì sao chưa đổi:**
+  - Bỏ floor làm tổng giây tăng ×2,6 trên 5 clip này, và đổi nghĩa của "giây" trong báo cáo.
+  - Doc 07 đề xuất Screen / Clean / Episodes; doc 06 §4 đề xuất LES và P_seg. Cần chọn một định nghĩa rồi mới bỏ floor, và người dùng phải duyệt.
+  - Floor hiện cũng không áp cho AI % location (W10), nên hai số đang dùng hai tập detection khác nhau.
+- **Điều kiện chưa phủ:**
+  - 5 clip 720p, kit home, một đài, 2 fps; vài brand chỉ có ít detection (EM Workwear 13, ATM 12, Bartercard 7);
+  - chưa có nhãn người cho "nhìn thấy được" (W8);
+  - phần dưới floor mới kiểm 30 ca, phần lớn ở một clip.
+
+### 8.3 Sửa mô tả sai trong code (không đổi số)
+
+- `visibility.py`, docstring:
+  - giá trị thật của hệ số vị trí trên khung 16:9: tâm 1,0; mép trên/dưới 0,415; mép trái/phải 0,062; góc 0,026 (đặc tả ghi ≈ 0,1);
+  - "clarity" là confidence của detector, chưa hiệu chỉnh và lệch theo brand;
+  - công thức OBB trong đặc tả (`area_HBB / area_OBB` ≥ 1) là phần thưởng, không phải phạt, nên không bật.
+- `config.py`: comment của `visibility_floor` ghi số đo thật (median ≈ 0,009; floor loại khoảng 3/4 detection: 74 % trên 5 clip, 81 % trên 2 trận đầy đủ, 59–100 % theo clip) thay cho "logo thật đạt 0,03–0,08".
+- Bỏ `visibility_score()`, hàm trùng với `annotate` mà chỉ test gọi. Test giờ đi qua `annotate`, cộng thêm một test cho các giá trị vị trí ghi trong docstring. Tổng 119 test pass.
+
+### 8.4 Chưa làm
+
+Danh sách, lý do và điều kiện xong: [06b-visibility-backlog.md](06b-visibility-backlog.md).

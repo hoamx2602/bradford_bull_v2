@@ -33,6 +33,7 @@
 | B23 | Nghiệm thu mask graphic (E4) | Mới là pilot: 5 clip × 26 s, 1 đài, 24 crop kiểm bằng mắt bởi một người | Gán nhãn graphic trên full match (cùng B2), ≥ 2 đài (cùng B7) | 1 ngày | Trung bình |
 | B24 | Các bản sửa vòng 2 (R1–R5) chưa được review lại | Reviewer kết luận "commit được sau khi sửa", chưa chạy vòng 3 để kiểm chính các bản sửa | Một vòng review ngắn trên diff R1–R5 | 0,5 giờ | Trung bình |
 | B25 | `orchestrator.py` 418 dòng, vượt mức ~400 của `CLAUDE.md` | Thêm structure pass, sampling và graphic vào vòng lặp chính; tách file là refactor ngoài phạm vi doc 01 | Tách phần hậu xử lý (dt, structure, graphic, facts) ra module riêng, làm cùng B11/B16 | 0,5 ngày | Thấp |
+| B26 | Logo cạnh hoặc dưới đồ hoạ động (caption tên cầu thủ, scorebug lúc mới hiện) vẫn được tag `live` | Mask chỉ bắt vùng đứng yên trong cửa sổ dài; caption hiện vài giây. Thấy ở 2/30 ô kiểm doc 06 §8.2 | Mask theo đài (B7) hoặc phát hiện caption ngắn hạn | 1 ngày | Thấp |
 
 ## Chi tiết
 

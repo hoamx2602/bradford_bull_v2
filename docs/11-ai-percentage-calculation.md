@@ -91,23 +91,27 @@ sigma    = 0.3 × frame_w
 dist²    = (cx − frame_w/2)² + (cy − frame_h/2)²
 position = exp( −dist² / sigma² )
 ```
-A Gaussian centred on the frame: **centre ≈ 1.0**, far corners ≈ 0.1. Logos near the
-middle of the broadcast frame are worth more than logos at the edge.
+A Gaussian centred on the frame, with sigma taken from the frame **width** on both axes.
+On a 16:9 frame: **centre 1.0**, middle of the top/bottom edge 0.415, middle of the
+left/right edge 0.062, corner 0.026 (not ≈ 0.1 as earlier versions said; design/06 W3).
+Logos near the middle of the broadcast frame are worth more than logos at the edge.
 
 ### 2.3 Clarity
 ```
-clarity = detector confidence (YOLO conf)
+clarity = detector confidence (RF-DETR or YOLO)
 ```
-A proxy for how clear/sharp the logo is. Blurry or ambiguous detections come with a
-lower confidence and therefore count less.
+Blurry or ambiguous detections tend to get a lower confidence, but confidence is **not a
+sharpness measure**: it is uncalibrated and differs by brand (at the same logo size the
+median ranges 0.28–0.74 between brands, design/06 W2), so a better-trained brand counts more.
 
 ### 2.4 OBB penalty
 ```
 obb = 1.0          # horizontal-box (HBB) model today
 ```
-Reserved for an oriented-box model: it would become `area_HBB / area_OBB` to discount
-logos stretched by camera angle. With the current HBB model it is always `1.0`, so it
-never changes the result — but it is kept in the chain (and the sheet) for transparency.
+Always `1.0` with the current horizontal-box model, so it never changes the result; it is
+kept in the chain (and the sheet) for transparency. The formula in the original spec,
+`area_HBB / area_OBB`, is always ≥ 1, i.e. a **bonus** for tilted logos, so it must not be
+enabled as written (design/06 W5).
 
 ### 2.5 The clamped product (the classic "visibility")
 ```
@@ -298,7 +302,7 @@ sharing between locations.
 
 ### 6.10 `Mean Position`
 - **What:** average **Position** factor — `mean(exp(−dist²/(0.3·W)²))`.
-- **Range:** 0–1; **1.0 = always dead-centre**, ~0.1 = always near a corner.
+- **Range:** 0–1; **1.0 = always dead-centre**, ~0.03 = always in a corner, ~0.06 = at the left/right edge.
 - **Up/down:** zones that tend to appear in the middle of the broadcast frame score high;
   zones often caught at the frame edge score low.
 

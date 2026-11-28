@@ -12,9 +12,25 @@ def _det(xyxy, conf=1.0, w=1000, h=1000):
     )
 
 
+def _vis(d):
+    visibility.annotate([d])
+    return d.visibility
+
+
 def test_scores_in_unit_range():
     d = _det((400, 400, 600, 600))
-    assert 0.0 <= visibility.visibility_score(d) <= 1.0
+    assert 0.0 <= _vis(d) <= 1.0
+
+
+def test_position_values_documented_in_the_module_are_true():
+    """design/06 W3: on 16:9 the corner is 0.026, not ~0.1."""
+    w, h = 1920, 1080
+    corner = _det((0, 0, 2, 2), w=w, h=h)
+    side = _det((0, h / 2 - 1, 2, h / 2 + 1), w=w, h=h)
+    top = _det((w / 2 - 1, 0, w / 2 + 1, 2), w=w, h=h)
+    assert abs(visibility.position_score(corner) - 0.026) < 0.003
+    assert abs(visibility.position_score(side) - 0.062) < 0.003
+    assert abs(visibility.position_score(top) - 0.415) < 0.005
 
 
 def test_centre_beats_corner():
@@ -32,4 +48,4 @@ def test_bigger_logo_higher_size_score():
 def test_confidence_scales_visibility():
     hi = _det((400, 400, 600, 600), conf=0.9)
     lo = _det((400, 400, 600, 600), conf=0.2)
-    assert visibility.visibility_score(hi) > visibility.visibility_score(lo)
+    assert _vis(hi) > _vis(lo)

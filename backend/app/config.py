@@ -342,9 +342,11 @@ class Settings(BaseSettings):
 
     # ── Exposure / pricing defaults (see LOGOS_Exposure_Pricing_Algorithm.md)
     # Below this a detection doesn't count toward a segment. The pricing doc
-    # suggests 0.1, but with the sqrt(area/frame_area) size term a real sponsor
-    # logo (small, off-centre) scores ~0.03-0.08, so 0.1 would discard almost
-    # everything. 0.02 keeps genuine logos while still dropping near-zero noise.
+    # suggests 0.1. Measured (design/06 §1.3, §8): the visibility product has
+    # no unit, its median is ~0.009, and 0.02 already drops ~3/4 of detections
+    # (74 % on 5 clips, 81 % on 2 full matches; 59-100 % per clip), mostly real
+    # small or blurred logos, which changes brand shares. Replacing it is
+    # design/06-07 work, pending a decision.
     visibility_floor: float = 0.02
     # Brand-level runs bridge absences up to this many seconds (in time, not
     # samples, so segments don't change with SAMPLE_FPS). Runs also break at cuts.

@@ -17,8 +17,11 @@
 Kết hợp: kích thước box (sqrt area ratio) · vị trí trên màn hình (Gaussian,
 giữa màn hình điểm cao) · detection confidence · OBB orientation penalty.
 
-- `VISIBILITY_FLOOR=0.02`: dưới ngưỡng này không tính vào segment (logo sponsor
-  thật thường ~0.03–0.08 vì nhỏ và lệch tâm — ngưỡng 0.1 của paper sẽ vứt gần hết).
+- `VISIBILITY_FLOOR=0.02`: dưới ngưỡng này không tính vào segment. Đo 2026-11-28
+  (design/06 §1.3, §8): tích visibility không có đơn vị, median ≈ 0,009, nên ngưỡng
+  này đã loại khoảng 3/4 detection (74 % trên 5 clip, 81 % trên 2 trận đầy đủ), phần lớn
+  là logo thật nhỏ hoặc mờ, và làm méo thị phần brand. Thay thế đang chờ quyết định
+  (design/06b V1, doc 07).
 
 ### Tầng 2 — Exposure (per brand)
 
