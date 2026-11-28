@@ -7,6 +7,7 @@ the pose model is a stock ultralytics checkpoint auto-downloaded on first use.
 from __future__ import annotations
 
 import logging
+import threading
 from functools import lru_cache
 
 from app.config import get_settings, resolve_weights
@@ -167,14 +168,37 @@ def get_pose_model():
     return YOLO(resolve_weights(settings.pose_model))
 
 
-@lru_cache
-def get_person_model():
-    """Stock person detector for the team filter (tracking + ref bootstrap)."""
+def _load_person_model():
     from ultralytics import YOLO
 
     settings = get_settings()
     log.info("loading person model: %s", settings.team_person_model)
     return YOLO(resolve_weights(settings.team_person_model))
+
+
+@lru_cache
+def get_person_model():
+    """Person model for the team filter's TRACKING (`.track`, BoT-SORT state lives on it)."""
+    return _load_person_model()
+
+
+# One ultralytics predictor is not thread-safe: hold this around every call on
+# get_person_detector() (a job's bootstrap and the /teamrefs/extract route can overlap).
+PERSON_DETECTOR_LOCK = threading.Lock()
+
+
+@lru_cache
+def get_person_detector():
+    """A separate instance of the same person model, for plain detection only
+    (ref bootstrap, ref building). Never call `.track()` on it.
+
+    ultralytics attaches tracker callbacks to a model object on its first
+    `.track()`; from then on every `.predict()` on that object also runs the
+    tracker. With one shared instance, the second video in a process ran its
+    bootstrap through the previous video's BoT-SORT: a crash when the frame
+    size changed (the job then ran with no team filter) and boxes filtered by
+    stale tracks when it did not (doc 04 §8)."""
+    return _load_person_model()
 
 
 @lru_cache

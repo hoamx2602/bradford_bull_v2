@@ -101,3 +101,30 @@ def test_upload_poll_fetch(client, synthetic_video):
     csv = client.get(f"/api/analyses/{analysis_id}/export.csv")
     assert csv.status_code == 200
     assert "brand" in csv.text
+
+
+def test_failed_team_filter_is_reported_not_silent(client, synthetic_video, monkeypatch):
+    """Doc 04 §8.2: a team-filter failure used to leave no trace in the result."""
+    from app.config import get_settings
+    from app.pipeline.teamid import bootstrap
+
+    def boom(video_path, kit):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(get_settings(), "team_filter_enabled", True)
+    monkeypatch.setattr(bootstrap, "build_refs_from_video", boom)
+    with synthetic_video.open("rb") as fh:
+        r = client.post("/api/jobs", files={"video": ("synthetic.mp4", fh, "video/mp4")},
+                        data={"eventName": "Team fail", "audienceSize": "1000", "placementType": "Live Broadcast TV",
+                              "cpmBase": "22"})
+    job_id = r.json()["jobId"]
+    deadline, s = time.time() + 120, {}
+    while time.time() < deadline:
+        s = client.get(f"/api/jobs/{job_id}").json()
+        if s["status"] in ("done", "error"):
+            break
+        time.sleep(1.0)
+    assert s["status"] == "done", s.get("error")
+    tf = client.get(f"/api/analyses/{s['analysisId']}").json()["teamFilter"]
+    assert tf["enabled"] is False and tf["dropped"] == 0
+    assert "boom" in tf["error"]

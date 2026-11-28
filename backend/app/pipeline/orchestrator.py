@@ -100,8 +100,10 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
         # jerseys, pick the target cluster for the kit chosen at upload).
         # Labels use live vote state, so very early frames of a track may pass
         # before the vote stabilises (team_keep_unknown policy). Any failure
-        # logs + leaves the analysis unfiltered rather than breaking the job.
+        # leaves the analysis unfiltered rather than breaking the job, and the
+        # result says so (teamFilter.enabled=False + error), never silently.
         team_tracker = None
+        team_error = None
         team_refs = None  # kept for the team-detection video's fresh pass
         if settings.team_filter_enabled:
             try:
@@ -127,8 +129,8 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
                 team_refs = refs
                 team_tracker = TeamTracker(refs=refs)
             except Exception as exc:
-                log.warning("team filter disabled: %s", exc)
-        team_kept = team_dropped = 0
+                team_error = f"{type(exc).__name__}: {exc}"
+                log.warning("team filter disabled: %s", team_error)
 
         all_dets = []
         n = 0
@@ -155,11 +157,11 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
                 team_tracker.annotate(dets, tracked)
                 kept = [d for d in dets if d.on_target_team]
                 dropped_dets.extend(d for d in dets if not d.on_target_team)
-                team_dropped += len(dets) - len(kept)
-                team_kept += len(kept)
                 dets = kept
             if poser is not None:
-                persons = poser.infer(frame)
+                shared = (team_tracker.pose_result(frame, poser.imgsz, poser.conf)
+                          if team_tracker is not None else None)
+                persons = poser.infer(frame, result=shared)  # no second pose pass
                 body.add_frame(dets, persons)
             all_dets.extend(dets)
 
@@ -391,14 +393,13 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
         result["broadcastGraphics"] = exposure.graphics_summary(graphic_dets)
         result["detector"] = detector.provenance()
         if team_tracker is not None:
-            total_seen = team_kept + team_dropped
-            result["teamFilter"] = {
-                "enabled": True,
-                "kept": team_kept,
-                "dropped": team_dropped,
-                "dropRate": round(team_dropped / total_seen, 3) if total_seen else 0.0,
-            }
-            log.info("team filter: kept %d, dropped %d logo detections", team_kept, team_dropped)
+            from app.pipeline.teamid.tracker import team_summary
+
+            result["teamFilter"] = team_summary(all_dets, dropped_dets)
+            log.info("team filter: %s", result["teamFilter"]["byState"])
+        elif settings.team_filter_enabled:  # asked for but failed: say so in the report
+            result["teamFilter"] = {"enabled": False, "kept": len(all_dets), "dropped": 0,
+                                    "dropRate": 0.0, "error": team_error}
 
         with session_scope() as s:
             AnalysisRepository(s).create(

@@ -246,7 +246,11 @@ trusted enough to drop logos), `TEAM_KEEP_UNASSIGNED` (logos not attached to
 any person, e.g. LED boards — default dropped).
 
 The analysis result gains a `teamFilter` summary (`kept` / `dropped` /
-`dropRate`). If the refs file is missing or transformers isn't installed the
+`dropRate`, plus the `policy` that ran and `byState`: kept/dropped per reason
+target / other / unknown / unassigned, docs/design/04 §8.3). The ref bootstrap
+uses its own person-model instance that never tracks (`get_person_detector`).
+The body-zone stage reuses the team filter's pose pass instead of running the
+pose model a second time. If the refs file is missing or transformers isn't installed the
 stage degrades gracefully (skipped / colour-only) and the pipeline still runs.
 
 ## Tests

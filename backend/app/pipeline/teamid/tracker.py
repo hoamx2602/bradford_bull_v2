@@ -115,6 +115,10 @@ class TeamTracker:
         # tid -> (frame_idx_of_embedding, emb) — SigLIP refreshed sparsely.
         self._emb_cache: dict[int, tuple[int, np.ndarray]] = {}
         self._previous_scene = None
+        # (frame, imgsz, conf, raw pose result) of the last pose pass, so the
+        # body-zone stage can reuse it instead of running the same model again.
+        # The frame object itself is kept: an id() could be reused by a new frame.
+        self.last_pose: tuple | None = None
 
     def _scene_changed(self, frame) -> bool:
         small = cv2.resize(frame, (64, 36))
@@ -140,6 +144,7 @@ class TeamTracker:
         res = self.pose_model.predict(frame, imgsz=s.team_person_imgsz,
                                       conf=s.team_person_conf, device=self.device,
                                       verbose=False)
+        self.last_pose = (frame, s.team_person_imgsz, s.team_person_conf, res[0] if res else None)
         if not res or res[0].keypoints is None or res[0].boxes is None:
             return {}
         kp = res[0].keypoints.data.cpu().numpy()
@@ -153,6 +158,7 @@ class TeamTracker:
         None falls back to the built-in histogram rule (full-fps team video).
         """
         self._frame_idx += 1
+        self.last_pose = None
         s = self.settings
         scene_changed = self._scene_changed(frame) if cut is None else cut
         if scene_changed:
@@ -258,16 +264,56 @@ class TeamTracker:
             ))
         return out
 
+    def pose_result(self, frame, imgsz: int, conf: float):
+        """Raw pose result for `frame` if this tracker already ran the pose model
+        on it with the same imgsz/conf, else None (doc 04 W10: one pose pass)."""
+        lp = self.last_pose
+        if lp is None or lp[0] is not frame:
+            return None
+        if lp[1] == imgsz and lp[2] == conf:
+            return lp[3]
+        if not getattr(self, "_warned_pose_mismatch", False):
+            log.warning("pose pass not shared: team filter uses imgsz=%s conf=%s, body zones imgsz=%s conf=%s",
+                        lp[1], lp[2], imgsz, conf)
+            self._warned_pose_mismatch = True
+        return None
+
     def annotate(self, dets: list[Detection], persons: list[TrackedPerson]) -> None:
-        """Set `on_target_team` on each logo detection (True = keep)."""
+        """Set `team_state` and `on_target_team` (True = keep) on each logo detection."""
         s = self.settings
         for det in dets:
             owner = assign_owner(det, persons)
             if owner is None:
+                det.team_state = "unassigned"
                 det.on_target_team = bool(s.team_keep_unassigned)
             elif owner.team == UNKNOWN or owner.vote_mass < s.team_min_votes:
+                det.team_state = "unknown"
                 det.on_target_team = bool(s.team_keep_unknown)
             elif owner.team == TARGET:
+                det.team_state = "target"
                 det.on_target_team = True
             else:
+                det.team_state = "other"
                 det.on_target_team = False
+
+
+def team_summary(kept: list[Detection], dropped: list[Detection]) -> dict:
+    """`teamFilter` block of the analysis result: totals, the keep policy that
+    ran, and how many detections were kept / dropped for each reason. The
+    unknown + unassigned share shows, per match, how much rests on policy rather
+    than team evidence (doc 04 §8)."""
+    s = get_settings()
+    seen = len(kept) + len(dropped)
+    by_state: dict[str, dict[str, int]] = {}
+    for verdict, group in (("kept", kept), ("dropped", dropped)):
+        for d in group:
+            row = by_state.setdefault(d.team_state or "none", {"kept": 0, "dropped": 0})
+            row[verdict] += 1
+    return {
+        "enabled": True,
+        "kept": len(kept),
+        "dropped": len(dropped),
+        "dropRate": round(len(dropped) / seen, 3) if seen else 0.0,
+        "policy": {"keepUnknown": bool(s.team_keep_unknown), "keepUnassigned": bool(s.team_keep_unassigned)},
+        "byState": by_state,
+    }

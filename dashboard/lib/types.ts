@@ -67,6 +67,12 @@ export interface AnalysisResult {
     kept: number
     dropped: number
     dropRate: number
+    // Added 2026-11-28 (doc 04 §8): keep policy that ran, and kept/dropped per reason
+    // (target / other / unknown = owner not confident / unassigned = no person box).
+    policy?: { keepUnknown: boolean; keepUnassigned: boolean }
+    byState?: Record<string, { kept: number; dropped: number }>
+    // enabled=false + error: the filter was asked for but failed; nothing was dropped.
+    error?: string | null
   }
   // How frames were sampled: PTS grid at sampleFps; effectiveFps = samples / decoded duration.
   sampling?: {

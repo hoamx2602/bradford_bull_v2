@@ -41,6 +41,9 @@ class Detection:
     # Team-filter verdict: True = on a target-team player (keep), False = on an
     # opponent/referee or unattached (drop). None = stage disabled.
     on_target_team: bool | None = None
+    # Why: owner's label "target" / "other", "unknown" (owner not confident yet)
+    # or "unassigned" (no person box holds the logo). None = stage disabled.
+    team_state: str | None = None
     # Screen time this sample stands for: gap to the next sampled frame (real
     # PTS spacing, not 1/sample_fps). Filled after the sampling pass.
     dt: float = 0.0

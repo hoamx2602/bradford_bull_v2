@@ -20,19 +20,21 @@ class PoseEstimator:
         self.settings = get_settings()
         self.model = registry.get_pose_model()
         self.device = registry.device()
+        self.imgsz = min(self.settings.imgsz, 960)  # pose doesn't need full 1280
+        self.conf = 0.35
 
-    def infer(self, frame) -> list[PersonPose]:
-        results = self.model.predict(
-            frame,
-            imgsz=min(self.settings.imgsz, 960),  # pose doesn't need full 1280
-            conf=0.35,
-            device=self.device,
-            verbose=False,
-        )
+    def infer(self, frame, result=None) -> list[PersonPose]:
+        """Persons + keypoints in `frame`. `result` = a raw pose result already
+        computed on this frame with the same model, imgsz and conf (the team
+        filter's, see TeamTracker.pose_result); the model is not run again."""
+        if result is None:
+            results = self.model.predict(frame, imgsz=self.imgsz, conf=self.conf,
+                                         device=self.device, verbose=False)
+            result = results[0] if results else None
         out: list[PersonPose] = []
-        if not results:
+        if result is None:
             return out
-        res = results[0]
+        res = result
         boxes = getattr(res, "boxes", None)
         kpts = getattr(res, "keypoints", None)
         if boxes is None or boxes.shape[0] == 0:

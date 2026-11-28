@@ -76,7 +76,7 @@ def extract_for_labeling(video_path: Path, kit: str, n_frames: int = 96) -> dict
     idxs = np.linspace(0, max(0, total - 1), min(n_frames, max(1, total))).astype(int)
     min_h_px = int(MIN_HEIGHT_FRAC * frame_h)
 
-    model = registry.get_person_model()
+    model = registry.get_person_detector()   # never the tracking instance
     player_crops: list[np.ndarray] = []   # full-player crops (what the user sees)
     regions, masks = [], []               # jersey bands (what the features use)
     for fi in idxs:
@@ -86,8 +86,9 @@ def extract_for_labeling(video_path: Path, kit: str, n_frames: int = 96) -> dict
         ok, frame = cap.read()
         if not ok:
             continue
-        res = model.predict(frame, classes=[0], conf=s.team_person_conf,
-                            imgsz=s.team_person_imgsz, device=device, verbose=False)
+        with registry.PERSON_DETECTOR_LOCK:
+            res = model.predict(frame, classes=[0], conf=s.team_person_conf,
+                                imgsz=s.team_person_imgsz, device=device, verbose=False)
         if not res or res[0].boxes is None:
             continue
         boxes = res[0].boxes.xyxy.cpu().numpy()

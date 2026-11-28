@@ -709,7 +709,18 @@ export default function DashboardPage() {
                           <span className="num" style={{ color: 'var(--c-ink)', fontWeight: 600 }}>{formatNumber(result.teamFilter.kept)}</span>
                           &nbsp;detections kept ·&nbsp;
                           <span className="num" style={{ color: 'var(--c-ink)', fontWeight: 600 }}>{formatNumber(result.teamFilter.dropped)}</span>
-                          &nbsp;dropped ({(result.teamFilter.dropRate * 100).toFixed(1)}% on opponents / refs / boards)
+                          &nbsp;dropped ({(result.teamFilter.dropRate * 100).toFixed(1)}% not attributed to the target team)
+                        </div>
+                      )}
+                      {result.teamFilter && !result.teamFilter.enabled && (
+                        <div style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 7,
+                          marginTop: 10, padding: '5px 11px',
+                          border: '1px solid var(--c-wire)', borderRadius: 14,
+                          fontSize: 11.5, color: 'var(--c-dim)',
+                        }}>
+                          Target-team filter failed: all detections counted
+                          {result.teamFilter.error ? ` (${result.teamFilter.error})` : ''}
                         </div>
                       )}
                     </div>

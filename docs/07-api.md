@@ -54,7 +54,9 @@ Các khóa chính của AnalysisResult:
              "segmentCount","longestSegmentSeconds","emvUsd"}],
   "totalEmvUsd":..., "totalQualityExposureSeconds":..., "avgVisibilityScore":...,
   "bodyZones": [{"id":"chest-center","name":"Chest Centre","percentage":16.4,"color":""}],
-  "teamFilter": {"enabled":true,"kept":150,"dropped":23,"dropRate":0.133},
+  "teamFilter": {"enabled":true,"kept":150,"dropped":23,"dropRate":0.133,
+                 "policy":{"keepUnknown":false,"keepUnassigned":false},
+                 "byState":{"target":{"kept":150,"dropped":0},"unknown":{"kept":0,"dropped":20},"other":{"kept":0,"dropped":3}}},
   "detectionTimeline": [{"name","class","color","intervals":[{"start","end"}]}],
   "previewAvailable": true, "bodysegAvailable": true,
   "bodysegGroups": {"Head": 4.2, "Torso": 38.1}

@@ -13,6 +13,18 @@
 >
 > Chạy 2-pass offline, và mỗi báo cáo có audit 300 detection. Kỳ vọng recall logo Bradford đi từ 66,6% lên **≥97%**, contamination ≤1–2%. Chi phí MPS khoảng 0,45 s/frame (~1,5 h/trận @2 fps, ngang hiện tại). Effort khoảng 15–18 ngày công.
 
+> **Trạng thái 2026-11-28.** Đã làm (§8):
+> - **Bug mới, đã sửa:** model người dùng chung giữa các video. Từ video thứ hai trong cùng process, bước dựng mẫu màu áo chạy qua BoT-SORT của video trước. Khi độ phân giải đổi thì crash, và job chạy không có team filter **mà không báo gì**. Giờ lỗi team filter luôn hiện trong kết quả và trên dashboard.
+> - Kết quả ghi lý do giữ/bỏ của từng detection (`teamFilter.byState`, `policy`).
+> - Pose chỉ chạy một lần mỗi frame (W10).
+> - Mask đồ hoạ của doc 01 đã lo phần lớn W7.
+>
+> Đo lại W1 trên 5 clip (2 fps, một pha, model hiện tại):
+> - Giữ cả `unknown` làm tổng giây tăng từ 68,5 lên 116,0 s. Theo clip, mức tăng rất khác nhau: A 0 → 7,5 s; D 0; E +29 %; G +250 %; H +5 %. Riêng G góp 32,5/47,5 s.
+> - Mọi detection bị bỏ đã kiểm bằng mắt (79 detection khác nhau đọc được, trên 83 ô ảnh; 28 ca `other` dồn vào 10 frame) đều nằm trên áo Bradford.
+>
+> **Chưa đổi chính sách**, cần người dùng quyết; việc còn lại ở [04b](04b-team-backlog.md).
+
 ---
 
 ## 1. Công đoạn này làm gì (code hiện tại)
@@ -335,3 +347,121 @@ Phương án tiết kiệm: `yolo11m-seg` + `yolo11n-pose` (~0,25 s/frame) nếu
 - [PR] Wang J. et al. *LogoDet-3K: A Large-Scale Image Dataset for Logo Detection.* https://arxiv.org/abs/2008.05359
 - [V] Ultralytics YOLO11 (detect/seg/pose), AGPL-3.0. https://docs.ultralytics.com
 - [IND] Đo trong dự án: `bradford_bulls_deliverables/artifacts/team_filter_eval/` (Castleford, 1.574 logo); `scratchpad/verify/{sim,window,a3}.py`; `scratchpad/zones/{measure,analyse,timing2}.py` (2.624 logo × 7 clip, timing MPS).
+
+---
+
+## 8. Đã làm và đo lại (2026-11-28)
+
+Nhánh `feat/temporal-timeline`. Script: `bradford_bulls_research/notes/2026-11-28-doc04-team-measurements/`. Dữ liệu: `bradford_bulls_data/results/doc04_team_2026-11-28/`. Clip A, D, E, G, H như doc 01–03 (5 × 26 s, kit home, 2 đài; G có thể trùng trận train, 02b L9). §8 đã qua một vòng review độc lập; số dưới đây là bản sau khi sửa.
+
+### 8.1 Trạng thái từng điểm yếu
+
+| # | Trạng thái | Ở đâu |
+|---|---|---|
+| W1 Mặc định-bỏ | **Đã đo lại, chưa đổi** (§8.5). Production do `backend/.env` của người dùng quyết (`TEAM_KEEP_UNKNOWN=false`); code mặc định `team_keep_unknown=True`, `team_keep_unassigned=False` | 04b T1a, T1b |
+| W2 HSV home bỏ trắng | Chưa sửa. Thấy thêm: cả 28 detection bị xếp "đối thủ" trên 5 clip đều là áo Bradford (§8.5), tức nhánh "other" cũng sai. Đó là 28 detection trong 10 frame, chỉ vài cầu thủ | 04b T3 |
+| W3 Smallest-bbox | Chưa sửa (cần model seg) | 04b T4 |
+| W4 Track mixed | Chưa sửa | 04b T5 |
+| W5 Reset ở cú cắt | **Một phần:** reset theo shot cut TransNetV2 của doc 01 (C4) thay luật histogram. Phần mất giây đầu shot chỉ hết khi đổi W1 | 04b T1a |
+| W6 Close-up | Phụ thuộc W1, W3 | 04b T1a, T4 |
+| W7 Đồ hoạ / nhầm brand | **Phần lớn đồ hoạ xong** qua mask của doc 01 (badge St Helens → Top Notch bị tag `graphic`, kể cả detection team filter đã bỏ). Nhầm brand và board LED còn | 02b L1, 04b T7 |
+| W8 BoT-SORT ở 2 fps | Chưa đo (E6) | 04b T6 |
+| W9 Auto-bootstrap | Chưa sửa. Thêm một lỗi cùng chỗ, đã sửa (§8.2) | 04b T8 |
+| W10 Pose chạy 2 lần | **Xong** (§8.4) | — |
+| W11 Kiểm chứng vòng tròn | **Một phần:** kết quả ghi lý do giữ/bỏ (§8.3); spot-check (§8.5). Audit có nhãn vẫn cần | 04b T2 |
+| W12 *(mới)* Model người dùng chung giữa các video; lỗi team filter không được báo | **Xong** (§8.2). Cùng lỗi ở backend YOLO cũ còn tiềm ẩn | 04b T12 |
+
+### 8.2 Bug: model người dùng chung giữa các video (mới, đã sửa)
+
+- **Cơ chế (không phụ thuộc clip):**
+  - ultralytics 8.3.40 gắn callback tracking vào **object** model ở lần `.track()` đầu tiên (`engine/model.py` → `register_tracker`). Từ đó mọi `.predict()` trên object đó cũng chạy tracker.
+  - `registry.get_person_model()` được cache và dùng chung cho tracking (`TeamTracker`) lẫn detect thường: `bootstrap._collect_crops`, và `refbuild.extract_for_labeling` của route dựng mẫu màu áo tay.
+  - Backend chạy mọi job tuần tự trong **cùng một process** (`jobs/inprocess.py`, mặc định 1 worker). Vì vậy từ job thứ hai, bootstrap chạy qua BoT-SORT còn trạng thái của video trước. `TeamTracker.__init__` có reset tracker, nhưng chạy **sau** bootstrap.
+- **Hậu quả:**
+  - Độ phân giải khác video trước (clip A 1280×720, G 1920×1080): GMC (bù chuyển động camera) crash (`cv2.error … prevPyr … size`). Orchestrator bắt exception rồi chạy job **không có team filter**. Trước đây kết quả không có khối `teamFilter`, chỉ có một dòng log.
+  - Cùng độ phân giải: box người của bootstrap bị cắt còn box đang được track (và thay bằng box Kalman). Hệ quả "mẫu màu áo dựng sai" là suy luận, chưa đo [SL].
+- **Tái hiện** [ĐO-DA, `team_dump.py`]: chạy 5 clip trong một process thì crash ở clip G, clip thứ tư.
+- **Sửa:**
+  1. `registry.get_person_detector()`: một instance riêng của cùng model, chỉ detect, không bao giờ `.track()`. `bootstrap` và `refbuild` dùng instance này, mọi lời gọi đều bọc trong `PERSON_DETECTOR_LOCK`, vì một job và route `/teamrefs/extract` có thể chạy cùng lúc.
+  2. **Không còn tắt lặng lẽ:** khi team filter được bật mà hỏng vì bất kỳ lý do gì, kết quả có `teamFilter = {enabled: false, error: …}` và dashboard hiện "Target-team filter failed".
+  - Test: `tests/test_team_filter_state.py` (bootstrap và refbuild không gọi instance tracking; hai instance là hai object khác nhau); `tests/test_api.py::test_failed_team_filter_is_reported_not_silent`. Các test chỉ kiểm cách nối dây, không chạy ultralytics thật.
+- **Kiểm sau khi sửa:** chạy lại 5 clip trong một process, cả 5 qua. Số theo chính sách production khớp các lần chạy orchestrator một clip mỗi process (E 19,0 s; G 13,0 s; H 36,5 s; doc 03 §8.3).
+- **Giả định còn lại:**
+  - `WORKER_CONCURRENCY=1`. Nếu nhiều worker, hai job sẽ dùng chung instance tracking.
+  - Backend logo YOLO cũ có cùng lỗi (`infer` gọi `.track()`, preview gọi `.predict()` trên cùng object). Lỗi tiềm ẩn vì mặc định là RF-DETR (04b T12).
+- **Analysis cũ:** DB trên Mac có 47/47 analysis có khối `teamFilter`, tức chưa thấy ca crash. Ca "cùng độ phân giải", và mẫu màu áo dựng tay qua UI sau một job trong cùng process, không phát hiện được qua DB. Máy Windows chưa kiểm (04b T9).
+
+### 8.3 Kết quả ghi lý do giữ/bỏ
+
+- Mỗi `Detection` có `team_state`:
+  - `target` / `other`: nhãn của người chứa logo;
+  - `unknown`: người đó chưa đủ phiếu;
+  - `unassigned`: không box người nào chứa logo.
+- `result.teamFilter` có thêm `policy` (`keepUnknown`, `keepUnassigned`) và `byState` (số giữ / bỏ theo từng lý do). `types.ts` đã cập nhật. Chữ trên badge dashboard đổi từ "on opponents / refs / boards" thành "not attributed to the target team", vì đo được rằng phần bị bỏ phần lớn là logo Bradford.
+- **Vì sao tổng quát:** phần `unknown + unassigned` cho biết, ở **mỗi trận mới**, bao nhiêu số liệu dựa vào chính sách chứ không dựa vào bằng chứng đội. Đây là chỉ số rủi ro không cần nhãn. Trên 5 clip: 393/1 088 detection live (36 %) [ĐO-DA].
+
+### 8.4 Pose chỉ chạy một lần mỗi frame (W10)
+
+- `TeamTracker` giữ kết quả pose thô cùng **chính object frame**. `PoseEstimator.infer(frame, result=…)` dùng lại kết quả đó khi model, imgsz và conf giống nhau (mặc định đều là 960 / 0,35). Nếu cấu hình làm hai bên lệch nhau, log một warning và chạy pose như cũ.
+- **Đo** [ĐO-DA, `team_dump.py`]:
+  - Kết quả dùng lại so với chạy lần hai: **trùng khớp 256/256 frame**.
+  - Lần pose thứ hai tốn 0,08–0,105 s/frame với model pose đang cấu hình. Cho một trận 100 phút ở 2 fps, đó là **tối đa** khoảng 16–21 phút [SL, nhân tuyến tính]: chỉ tiết kiệm được ở frame có người được track (ở 5 clip này: 256/260 frame).
+- Test: `tests/test_team_filter_state.py`.
+
+### 8.5 Chính sách "mặc định giữ" (G0) — đo lại, chưa đổi
+
+**Trên nhãn tay Castleford** [ĐO-DA, `team_filter_eval/evaluate.py` chạy lại trên bản sao; 10 fps, detector cũ; logo có chủ đã gán nhãn: 1 070 Bradford, 12 "đối thủ/trọng tài"]:
+
+| Chính sách | Logo Bradford giữ | Logo có chủ "đối thủ" vẫn giữ |
+|---|---|---|
+| Production (HSV, bỏ khi chưa chắc) | 74,3 % | 0/12 |
+| Giữ khi chưa chắc | 100 % | 6/12 |
+
+Nhãn chủ là nhãn của **track người**. Kiểm bằng mắt ở §2 W3 cho thấy 10/12 logo "của đối thủ/trọng tài" thực ra là logo quần Bradford bị gán nhầm chủ. Toàn trận có 4/1 574 logo (0,25 %) thật sự nằm ngoài áo Bradford [ĐO-DA, §2 W1].
+
+**Trên 5 clip, model và pipeline hiện tại** [ĐO-DA, `team_dump.py` + `team_policies.py`; 2 fps, **một pha**; exposure production với floor 0,02; mask đồ hoạ bật]:
+
+| Chính sách (trạng thái được giữ) | A | D | E | G | H | Tổng |
+|---|---|---|---|---|---|---|
+| prod: `target` | 0 | 0 | 19,0 | 13,0 | 36,5 | **68,5 s** |
+| T1a: + `unknown` | 7,5 | 0 | 24,5 (+29 %) | 45,5 (+250 %) | 38,5 (+5 %) | **116,0 s** |
+| T1a + T1b: + `unassigned` | 7,5 | 0 | 24,5 | 45,5 | 38,5 | 116,0 s |
+| không filter | 8,0 | 0 | 24,5 | 45,5 | 38,5 | 116,5 s |
+
+- **Detection live theo trạng thái** (trên / dưới `visibility_floor`):
+  - `target` 173 / 494;
+  - `unknown` 122 / 247;
+  - `unassigned` 0 / 24 (lớn nhất 0,019);
+  - `other` 2 / 26.
+- Vì cả 24 ca `unassigned` đều dưới floor, giữ `unassigned` (T1b) **không có lợi ích đo được**. Rủi ro của nó (board LED, khán đài, đồ hoạ mask không bắt) thì chưa đo. Bỏ `other` chỉ bớt 0,5 s, từ đúng 2 ca trên floor.
+- **Kiểm bằng mắt** [ĐO-DA, `sheets/*.jpg`, nhãn `sheet_labels.json`; một người, không mù; chỉ xét "logo có nằm trên áo Bradford không", không xét đúng brand]:
+
+| Mẫu | Trên áo Bradford | Trên áo đối thủ / trọng tài | Không đọc được |
+|---|---|---|---|
+| 30 ca ngẫu nhiên mà T1a/T1b thêm vào | 25 | 0 | 5 |
+| 30 ca `unknown` **trên floor** (phần tạo ra giây), mỗi track logo một ca, trong 78 track | 30 | 0 | 0 |
+| Toàn bộ 28 ca `other` (10 frame: H 6, E 2, A 2) | 28 | 0 | 0 |
+
+  - Cận trên Wilson 95 % cho tỉ lệ ca đối thủ trong phần tạo ra giây: 11,4 % (0/30). Mẫu không độc lập hoàn toàn: "mỗi track logo một ca" không phải mỗi cầu thủ một ca (ô 1 và 2 là cùng một logo trên cùng người), và mẫu nghiêng về G (20/30, phần lớn từ một hai cảnh ăn mừng; G có thể trùng trận train).
+  - Ba mẫu có 4 detection trùng nhau, nên tổng là 79 detection khác nhau trên 83 ô.
+  - Reviewer độc lập đã xem lại các ảnh và đồng ý với nhãn.
+- **Cơ chế tổng quát:**
+  - Detector closed-set chỉ có 17 class sponsor Bradford. Logo đối thủ chỉ lọt vào khi detector nhầm, nên tỉ lệ logo nằm ngoài áo Bradford vốn đã thấp (0,25 % ở Castleford).
+  - Ngược lại, filter mặc định-bỏ mất giây **theo cấu trúc**: close-up, đám đông và đầu mỗi shot thiếu bằng chứng đội, mà phần lớn exposure nằm đúng ở những chỗ đó.
+  - Mức mất phụ thuộc thành phần shot của từng trận: trên 5 clip từ +5 % (H) đến +250 % (G). Nó không phải một hằng số.
+- **Điều kiện chưa phủ (CLAUDE.md §7):**
+  - Mới có kit home. Bradford mặc áo khách hay áo tối thì detector (train toàn áo home, doc 02) có thể bắn nhầm lên áo đối thủ trắng; chưa đo (04b T10).
+  - Chưa xét sponsor dùng chung với đối thủ hay với giải (G5), trọng tài có sponsor, board LED (E5).
+  - Chỉ một pha lấy mẫu: E (+5,5 s) và H (+2 s) gần mức lượng tử 0,5 s.
+  - Mọi số giây phụ thuộc floor 0,02 hiện tại. Doc 06/07 đổi floor thì phần `unassigned` / `other` dưới floor sẽ bắt đầu được tính.
+  - Chưa có trận đầy đủ.
+- **Khuyến nghị:**
+  - T1a: bỏ `TEAM_KEEP_UNKNOWN=false` khỏi `.env`. Được dữ liệu ủng hộ.
+  - Kèm theo: theo dõi `byState` mỗi trận và audit ngẫu nhiên. Trận áo khách audit bắt buộc cho tới khi có T10.
+  - **T1b** (`keep_unassigned`): chờ E5 / ownership bằng mask.
+  - Báo cáo đã gửi theo chính sách cũ sẽ không so được với báo cáo mới.
+- **Chưa đổi:** `backend/.env` là file của người dùng; việc này cần người dùng quyết.
+
+### 8.6 Chưa làm
+
+Danh sách, lý do và điều kiện xong: [04b-team-backlog.md](04b-team-backlog.md).

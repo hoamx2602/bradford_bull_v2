@@ -50,6 +50,14 @@ Mỗi lần bootstrap, refs debug lưu tại `data/auto_refs/<video>-<kit>.pkl`.
 - Owner là OTHER, đủ phiếu → **bỏ**
 - Không gắn được với người nào (LED board, khán đài) → **bỏ**
   (`TEAM_KEEP_UNASSIGNED=false`)
+- Kết quả ghi lại chính sách đã chạy và **lý do** cho từng detection:
+  `teamFilter.policy` và `teamFilter.byState` (target / other / unknown / unassigned → số giữ / bỏ).
+  Phần unknown + unassigned là phần dựa vào chính sách chứ không dựa vào bằng chứng đội.
+- Đo 2026-11-28 (design/04 §8.5): trên 5 clip kit home, giữ cả unknown làm tổng giây tăng
+  68,5 → 116 s (theo clip +5 % đến +250 %), và 79/79 detection bị bỏ đã kiểm bằng mắt đều nằm trên áo
+  Bradford. Đổi mặc định đang chờ quyết định (04b T1a).
+- Team filter được bật mà hỏng: kết quả có `teamFilter.enabled=false` + `error`, dashboard hiện
+  "Target-team filter failed" (trước 2026-11-28 không có dấu vết nào).
 
 ## Config
 
@@ -71,6 +79,9 @@ Mỗi lần bootstrap, refs debug lưu tại `data/auto_refs/<video>-<kit>.pkl`.
 - **Dashboard**: badge "Target-team filter: kept X · dropped Y (Z%)" trong
   Match Analysis. Với trận 2 đội chung sponsor, dropRate hợp lý ~5–60% tùy clip.
   **Gần 0% hoặc >90% bất thường** → nghi bootstrap chọn nhầm cluster.
+- Bootstrap dùng một instance model người riêng, không bao giờ track
+  (`registry.get_person_detector`). Trước 2026-11-28 nó dùng chung với tracker, nên từ job thứ hai
+  trong cùng process, team filter có thể bị tắt lặng lẽ (design/04 §8.2).
 - Mở `data/auto_refs/<video>-<kit>.pkl` xem `meta.bootstrap` (anchors/luminance)
   và log `team bootstrap: N crops, k=3, target=cluster i (...)`.
 - Khắc phục: đảm bảo `bradford_bulls_data/backend/kit_anchors/<kit>/` tồn tại, hoặc build refs tay

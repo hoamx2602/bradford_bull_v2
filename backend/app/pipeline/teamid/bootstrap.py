@@ -108,7 +108,7 @@ def _collect_crops(video_path: Path, n_frames: int, device: str):
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     idxs = np.linspace(0, max(0, total - 1), n_frames).astype(int)
 
-    model = registry.get_person_model()
+    model = registry.get_person_detector()   # never the tracking instance
     regions, masks = [], []
     enough = 150  # plenty for a stable Otsu split / centroids
     for fi in idxs:
@@ -116,8 +116,9 @@ def _collect_crops(video_path: Path, n_frames: int, device: str):
         ok, frame = cap.read()
         if not ok:
             continue
-        res = model.predict(frame, classes=[0], conf=s.team_person_conf,
-                            imgsz=s.team_person_imgsz, device=device, verbose=False)
+        with registry.PERSON_DETECTOR_LOCK:
+            res = model.predict(frame, classes=[0], conf=s.team_person_conf,
+                                imgsz=s.team_person_imgsz, device=device, verbose=False)
         if not res or res[0].boxes is None:
             continue
         boxes = res[0].boxes.xyxy.cpu().numpy()
