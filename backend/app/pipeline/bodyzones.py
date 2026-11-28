@@ -175,10 +175,12 @@ class BodyZoneAccumulator:
         self.totals: dict[str, float] = {zid: 0.0 for zid in ZONE_IDS}
         self.attributed = 0.0  # weight assigned to a zone
         self.total = 0.0       # all logo weight seen (incl. unattributed)
+        self._added: set[int] = set()  # id() of detections counted, for remove()
 
     def add_frame(self, detections: list[Detection], persons: list[PersonPose]) -> None:
         anchors = [(p, build_anchors(p)) for p in persons]
         for det in detections:
+            self._added.add(id(det))
             weight = max(det.visibility, 1e-6)
             self.total += weight
             zone = self._assign(det, anchors)
@@ -186,6 +188,20 @@ class BodyZoneAccumulator:
                 det.body_zone = zone
                 self.totals[zone] += weight
                 self.attributed += weight
+
+    def remove(self, detections: list[Detection]) -> None:
+        """Take back detections added earlier (e.g. later tagged as broadcast
+        graphics), so zone shares only reflect kit exposure. Detections never
+        added (pose off, or team-filtered) are ignored."""
+        for det in detections:
+            if id(det) not in self._added:
+                continue
+            self._added.discard(id(det))
+            weight = max(det.visibility, 1e-6)
+            self.total -= weight
+            if det.body_zone is not None:
+                self.totals[det.body_zone] -= weight
+                self.attributed -= weight
 
     @staticmethod
     def _assign(det: Detection, anchors) -> str | None:

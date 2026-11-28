@@ -15,8 +15,11 @@ from collections.abc import Callable
 from app.db.base import session_scope
 from app.db.repository import AnalysisRepository, JobRepository
 from app.config import get_settings
-from app.pipeline import aggregate, exposure, frames, ingest, pricing, timeline, visibility
+from app.pipeline import (
+    aggregate, exposure, frames, ingest, pricing, sharpness, timeline, visibility,
+)
 from app.pipeline.bodyzones import BodyZoneAccumulator
+from app.pipeline.structure import finish_structure
 from app.storage import get_storage
 
 log = logging.getLogger("app.pipeline")
@@ -62,6 +65,7 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
         if progress_cb is not None:
             progress_cb(pct, stage, detail)
 
+    structure = None  # pass 0 thread, stopped if the job fails
     try:
         video_path = storage.local_path(ctx["storage_key"])
 
@@ -70,6 +74,18 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
         meta = ingest.probe(video_path)
 
         total = frames.expected_sample_count(meta, settings.sample_fps)
+
+        # Pass 0 (doc 01): shot cuts + static-graphic masks, in a background
+        # thread that stays ahead of the analytics loop below. Its model is
+        # loaded here, on this thread, before any other model.
+        if settings.structure_enabled:
+            from app.pipeline.structure import StructurePass
+
+            try:
+                structure = StructurePass.create(video_path, meta, settings).start()
+            except Exception as exc:  # pass 0 must never fail the job
+                log.warning("structure pass disabled: %s", exc)
+                structure = None
 
         # 3. Detection + pose over sampled frames (single decode pass).
         from app.pipeline.detect_track import LogoDetector
@@ -116,13 +132,29 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
 
         all_dets = []
         n = 0
-        for t, frame in frames.iter_sampled_frames(video_path, meta, settings.sample_fps):
+        sampler = frames.FrameSampler(video_path, settings.sample_fps,
+                                      deinterlace=settings.deinterlace and meta.interlaced,
+                                      hole_seconds=settings.pts_hole_seconds,
+                                      hole_formats=frozenset(settings.pts_hole_format_set),
+                                      reset_seconds=settings.pts_reset_seconds)
+        sample_times: list[float] = []
+        dropped_dets = []  # team-filtered out, still checked for broadcast graphics
+        for t, frame in sampler:
+            cut = None
+            if structure is not None and structure.cuts_enabled:
+                structure.wait_for(t)
+                cut = structure.cut_between(sample_times[-1] if sample_times else None, t)
+                if cut:
+                    detector.reset_tracker()  # no logo identity across a cut
+            sample_times.append(t)
             dets = detector.infer(frame, t)
             visibility.annotate(dets)
+            sharpness.annotate(dets, frame)
             if team_tracker is not None:
-                tracked = team_tracker.process(frame)
+                tracked = team_tracker.process(frame, cut=cut)
                 team_tracker.annotate(dets, tracked)
                 kept = [d for d in dets if d.on_target_team]
+                dropped_dets.extend(d for d in dets if not d.on_target_team)
                 team_dropped += len(dets) - len(kept)
                 team_kept += len(kept)
                 dets = kept
@@ -140,16 +172,29 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
                     f"{n}/{total} frames · {len(set(d.brand_key for d in all_dets))} brands",
                 )
 
+        # 3b. Real screen time per sample (PTS gaps), then broadcast context:
+        #     static scorebug / watermark detections are reported apart from
+        #     kit exposure (doc 01 §4.3).
+        duration = round(sampler.end_time or meta.duration_seconds, 3)
+        dts, long_holds = frames.sample_durations(
+            sample_times, sampler.end_time, settings.sample_fps, sampler.holes,
+            max_hold=settings.sample_max_hold_seconds)
+        frames.assign_sample_durations(all_dets + dropped_dets, sample_times, dts)
+        cuts, n_graphic, structure_summary = finish_structure(
+            structure, all_dets + dropped_dets, duration)
+        graphic_dets = [d for d in all_dets + dropped_dets if d.context == "graphic"]
+        live_dets = [d for d in all_dets if d.context == "live"]
+        body.remove([d for d in all_dets if d.context == "graphic"])
+
         # 4. Exposure aggregation (Tier 2).
         _update(P_EXPOSURE, "exposure", "Quality-weighted segments")
-        logos = exposure.aggregate_logos(all_dets, settings.sample_fps)
+        logos = exposure.aggregate_logos(live_dets, settings.sample_fps, cuts=cuts)
 
         # 4b. Per-detection "exposure facts" — the raw Tier-1 factor components
         #     per (zone, brand). Persisted separately so the location breakdown's
         #     AI-percentage can be recomputed under any subset of enabled factors
         #     without re-running detection. Only zone-attributed (and team-kept,
-        #     since all_dets is already filtered) detections are kept.
-        sample_dt = 1.0 / max(0.1, settings.sample_fps)
+        #     since all_dets is already filtered) live detections are kept.
         facts = [
             {
                 "t": round(d.t, 3),
@@ -160,9 +205,10 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
                 "pos": round(d.f_pos, 4),
                 "clarity": round(d.f_clarity, 4),
                 "obb": round(d.f_obb, 4),
-                "durSec": round(sample_dt, 3),
+                "durSec": round(d.dt, 3),
+                "sharp": None if d.f_sharp is None else round(d.f_sharp, 1),
             }
-            for d in all_dets
+            for d in live_dets
             if d.body_zone is not None
         ]
 
@@ -218,7 +264,7 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
                 preview_secs = (
                     settings.preview_max_frames / meta.fps if meta.fps > 0 else 0.0
                 )
-                preview_covers_all = meta.duration_seconds <= preview_secs + 1.0
+                preview_covers_all = duration <= preview_secs + 1.0
                 if preview_covers_all:
                     timeline_dets = preview_dets
                     timeline_fps = meta.fps
@@ -315,7 +361,7 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
             analysis_id=analysis_id,
             event_name=ctx["event_name"],
             video_name=ctx["video_name"],
-            video_duration_seconds=meta.duration_seconds,
+            video_duration_seconds=duration,
             audience_size=ctx["audience_size"],
             placement_type=ctx["placement_type"],
             cpm_base=ctx["cpm_base"],
@@ -329,6 +375,18 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
         result["bodysegGroups"] = bodyseg_groups
         result["teamdetAvailable"] = teamdet_key is not None
         result["teamdetStats"] = teamdet_stats
+        result["sampling"] = {
+            "sampleFps": settings.sample_fps,
+            "effectiveFps": round(n / duration, 3) if duration else None,
+            "sourceFps": meta.fps,
+            "interlaced": meta.interlaced,
+            "holeSeconds": round(sum(b - a for a, b in sampler.holes), 2),
+            "longHolds": len(long_holds),
+            "longHoldSecondsNotCredited": round(sum(x for _, x in long_holds), 2),
+        }
+        if structure_summary is not None:
+            result["structure"] = {**structure_summary, "graphicDetections": n_graphic}
+        result["broadcastGraphics"] = exposure.graphics_summary(graphic_dets)
         if team_tracker is not None:
             total_seen = team_kept + team_dropped
             result["teamFilter"] = {
@@ -349,6 +407,8 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
 
     except Exception as exc:  # report failure to the job so the UI can show it
         log.exception("job %s failed", job_id)
+        if structure is not None:
+            structure.stop()
         with session_scope() as s:
             JobRepository(s).mark_error(job_id, str(exc))
 

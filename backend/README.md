@@ -258,6 +258,12 @@ Everything is env-driven (`app/config.py`). Common knobs:
 - `DEVICE` — `auto` picks CUDA → Apple MPS → CPU.
 - `ENABLE_POSE` — set `false` to skip body-zone attribution.
 - `VISIBILITY_FLOOR` (default 0.02) — minimum per-frame visibility to count.
+- `SEGMENT_GAP_SECONDS` (default 1.0) — exposure segments bridge absences up to
+  this long and always break at shot cuts. Seconds come from real frame PTS.
+- `STRUCTURE_ENABLED` (default true) — background pass for shot cuts
+  (TransNetV2, `pip install -e ".[structure]"`) and the static-graphic mask that
+  moves scorebug / watermark logos to `broadcastGraphics`. See
+  `docs/design/01-ingest-sampling-shots.md`.
 - Output videos (annotated preview, body-seg overlay) keep the ORIGINAL
   upload's audio: after rendering, the audio stream is muxed back in via
   ffmpeg (system PATH or the bundled `imageio-ffmpeg`). Silent uploads and

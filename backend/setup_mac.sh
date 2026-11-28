@@ -29,7 +29,7 @@ echo
 echo "== 3/6  Installing backend + team-filter extras (editable) =="
 cd backend
 pip install --upgrade pip
-pip install -e . -e ".[team]"
+pip install -e . -e ".[team]" -e ".[structure]"
 
 echo
 echo "== 4/6  Verifying ultralytics pin (must be 8.3.40 — do not upgrade) =="

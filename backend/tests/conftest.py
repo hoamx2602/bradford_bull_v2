@@ -14,6 +14,7 @@ os.environ.setdefault("IMGSZ", "640")        # fast for the smoke test
 os.environ.setdefault("ENABLE_POSE", "false")  # skip pose for the HTTP smoke test
 os.environ.setdefault("ENABLE_BODYSEG", "false")  # skip heavy DensePose in tests
 os.environ.setdefault("TEAM_FILTER_ENABLED", "false")  # skip person model + bootstrap in tests
+os.environ.setdefault("STRUCTURE_ENABLED", "false")  # no TransNetV2 weights in the API smoke test
 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402

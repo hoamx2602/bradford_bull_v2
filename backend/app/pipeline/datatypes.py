@@ -10,14 +10,15 @@ class VideoMeta:
     fps: float
     width: int
     height: int
-    frame_count: int
+    frame_count: int         # decoded-frame estimate (duration x fps), not the header count
+    interlaced: bool = False  # first decoded frame is flagged interlaced (50i broadcast)
 
 
 @dataclass
 class Detection:
     """One logo detection in one sampled frame."""
 
-    t: float                 # timestamp in seconds
+    t: float                 # presentation timestamp (PTS) of the sampled frame, seconds
     class_id: int
     raw_name: str            # model class name, e.g. "bartercard_home"
     brand_key: str           # normalized, e.g. "bartercard"
@@ -40,6 +41,15 @@ class Detection:
     # Team-filter verdict: True = on a target-team player (keep), False = on an
     # opponent/referee or unattached (drop). None = stage disabled.
     on_target_team: bool | None = None
+    # Screen time this sample stands for: gap to the next sampled frame (real
+    # PTS spacing, not 1/sample_fps). Filled after the sampling pass.
+    dt: float = 0.0
+    # Broadcast context of the detection (doc 01 §4.3): "live" or "graphic"
+    # (static scorebug / watermark). Only "live" counts as kit exposure.
+    context: str = "live"
+    # Local sharpness of the logo crop (variance of Laplacian on a 64x32 resize).
+    # Descriptive feature only: not part of visibility until calibrated (doc 06).
+    f_sharp: float | None = None
 
     @property
     def cx(self) -> float:

@@ -68,6 +68,36 @@ export interface AnalysisResult {
     dropped: number
     dropRate: number
   }
+  // How frames were sampled: PTS grid at sampleFps; effectiveFps = samples / decoded duration.
+  sampling?: {
+    sampleFps: number
+    effectiveFps: number | null
+    sourceFps: number
+    interlaced: boolean
+    holeSeconds: number                  // timestamp holes not counted (MPEG-TS/HLS only)
+    longHolds: number                    // samples whose held picture exceeded the cap
+    longHoldSecondsNotCredited: number
+  }
+  // Broadcast structure pass (shot cuts + static-graphic mask), when it ran.
+  structure?: {
+    shotDetection: boolean
+    cuts: number
+    meanShotSeconds: number | null
+    overlayMaskPct: number
+    passSeconds: number
+    error: string | null
+    graphicDetections: number
+  }
+  // Logos on static broadcast graphics (scorebug, watermark): reported apart
+  // from kit exposure, never priced.
+  broadcastGraphics?: BroadcastGraphicBrand[]
+}
+
+export interface BroadcastGraphicBrand {
+  name: string
+  class: string
+  seconds: number
+  detections: number
 }
 
 export interface DetectionInterval {

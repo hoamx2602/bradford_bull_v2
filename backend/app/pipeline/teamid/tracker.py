@@ -146,11 +146,16 @@ class TeamTracker:
         pose_boxes = res[0].boxes.xyxy.cpu().numpy()
         return {i: kp[j] for i, j in match_pose_boxes(xyxys, pose_boxes).items()}
 
-    def process(self, frame) -> list[TrackedPerson]:
-        """Track + classify all persons in this frame; returns stable labels."""
+    def process(self, frame, cut: bool | None = None) -> list[TrackedPerson]:
+        """Track + classify all persons in this frame; returns stable labels.
+
+        `cut` comes from the structure pass's shot boundaries when available;
+        None falls back to the built-in histogram rule (full-fps team video).
+        """
         self._frame_idx += 1
         s = self.settings
-        if self._scene_changed(frame):
+        scene_changed = self._scene_changed(frame) if cut is None else cut
+        if scene_changed:
             # Highlight reels cut abruptly between unrelated player identities.
             # Reset both identities and votes; a box ID must not carry an old
             # team's label across a broadcast cut.

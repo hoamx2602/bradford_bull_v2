@@ -180,12 +180,70 @@ class Settings(BaseSettings):
     device: str = "auto"            # auto | cpu | mps | cuda | 0
 
     # ── Inference / sampling ─────────────────────────────────────────────
-    sample_fps: float = 2.0         # frames analysed per second of video
+    sample_fps: float = 2.0         # frames analysed per second of video (PTS grid)
+    # Deinterlace (bwdif) sources whose frames are flagged interlaced (1080i50).
+    deinterlace: bool = True
+    # Timestamp gaps: in containers listed in pts_hole_formats (stream captures,
+    # where a jump is a discontinuity) a forward PTS jump longer than
+    # pts_hole_seconds is a hole — missing content, not screen time. Elsewhere
+    # (MP4/MOV) a gap is a held picture, as players show it, and counts.
+    pts_hole_seconds: float = 1.0
+    pts_hole_formats: str = "mpegts,hls"
+    # Any container: one sampled frame is credited with at most this much screen
+    # time (a held picture longer than this is logged in result.sampling.longHolds).
+    sample_max_hold_seconds: float = 5.0
+    # A backward PTS step longer than this is a reset (rebased); shorter ones are
+    # jitter / out-of-order frames and are clamped without shifting the clock.
+    pts_reset_seconds: float = 1.0
+    # Fallback when the stream declares no frame rate; header frame count that
+    # disagrees with stream timing by more than this fraction is logged.
+    ingest_default_fps: float = 25.0
+    ingest_header_tolerance: float = 0.02
+    ingest_interlace_probe_frames: int = 30  # frames probed at start and middle for the interlaced flag
     imgsz: int = 1280               # model was trained at 1280; lower for speed
     conf: float = 0.25              # detection confidence floor
     iou: float = 0.5
     tracker: str = "bytetrack.yaml"
     enable_pose: bool = True        # body-zone attribution
+
+    # ── Broadcast structure pass (doc 01 C3/C4): one cheap decode before analytics
+    structure_enabled: bool = True
+    shot_detection_enabled: bool = True   # TransNetV2 (pip transnetv2-pytorch)
+    shot_threshold: float = 0.3           # per-frame transition prob.; 0.3 chosen on doc 01 E2
+    shot_device: str = "cpu"              # no MPS kernel for BatchNorm3d (crashes)
+    shot_batch_windows: int = 8           # 100-frame windows per TransNetV2 forward
+    # Cuts up to t are final once frames this far past t are scored.
+    structure_cut_lookahead_seconds: float = 1.0
+    # Stall guard, per sample: the longest the analytics loop waits for one cut
+    # decision. Past it the worker is stopped and cuts are switched off for the
+    # job (logged in result.structure.error). Not a budget for the whole job.
+    structure_max_wait_seconds: float = 120.0
+    # After the analytics loop, wait at most this long for the worker to finish
+    # (it builds the masks); if it is still running, masks are skipped.
+    structure_join_timeout_seconds: float = 300.0
+    # Static-overlay mask: grayscale thumbnails sampled at overlay_fps, pixels
+    # within ±overlay_tol of the window median in ≥ overlay_stable_frac of the
+    # window AND on an edge of the median are "graphic" (scorebug, watermark).
+    overlay_mask_enabled: bool = True
+    overlay_fps: float = 2.0
+    overlay_thumb_width: int = 160
+    overlay_window_seconds: float = 120.0
+    overlay_step_seconds: float = 10.0
+    overlay_tol: int = 10
+    overlay_stable_frac: float = 0.9
+    overlay_dilate_px: int = 2
+    overlay_min_window_seconds: float = 10.0  # shorter windows can't judge stability
+    overlay_bucket_px: int = 8                # spatial bucket for the same-place search
+    # A detection is "graphic" when ≥ this share of its box is in the mask AND
+    # boxes of any brand sat at the same place (IoU ≥ overlay_static_iou) for at
+    # least overlay_min_static_seconds of screen time — shirt logos move,
+    # graphics don't. In seconds so the rule is the same at any SAMPLE_FPS.
+    overlay_min_box_frac: float = 0.5
+    overlay_static_iou: float = 0.7
+    overlay_min_static_seconds: float = 1.0
+    # Logo-crop sharpness feature: crop resized to this size before the Laplacian.
+    sharp_crop_width: int = 64
+    sharp_crop_height: int = 32
 
     # ── Annotated preview video ──────────────────────────────────────────
     preview_enabled: bool = True
@@ -274,7 +332,9 @@ class Settings(BaseSettings):
     # logo (small, off-centre) scores ~0.03-0.08, so 0.1 would discard almost
     # everything. 0.02 keeps genuine logos while still dropping near-zero noise.
     visibility_floor: float = 0.02
-    min_segment_seconds: float = 0.5
+    # Brand-level runs bridge absences up to this many seconds (in time, not
+    # samples, so segments don't change with SAMPLE_FPS). Runs also break at cuts.
+    segment_gap_seconds: float = 1.0
     prime_time_enabled: bool = False  # off by default; needs reliable match clock
 
     def resolved_model_path(self) -> str:
@@ -289,6 +349,10 @@ class Settings(BaseSettings):
     @property
     def cors_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def pts_hole_format_set(self) -> set[str]:
+        return {f.strip().lower() for f in self.pts_hole_formats.split(",") if f.strip()}
 
     @property
     def allowed_ext_set(self) -> set[str]:

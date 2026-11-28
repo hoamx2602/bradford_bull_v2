@@ -24,6 +24,7 @@ dependencies = [
     "numpy>=1.24",
     "Pillow>=10",
     "openpyxl>=3.1",                 # .xlsx export of the per-video location breakdown
+    "av>=12",                        # PyAV: PTS-accurate probe + sampling, structure pass
 ]
 
 [project.optional-dependencies]
@@ -32,6 +33,9 @@ dev = ["pytest", "pytest-cov", "httpx"]
 # works without these; install for full accuracy:
 #   pip install -e ".[team]"
 team = ["transformers>=4.40", "scikit-learn>=1.3"]
+# Shot-boundary detection for the structure pass (MIT; weights ship in the wheel).
+# Without it the pass still builds the static-graphic mask, just no cuts.
+structure = ["transnetv2-pytorch>=1.0.5"]
 # RF-DETR logo backend (LOGO_BACKEND=rfdetr). supervision supplies ByteTrack
 # since DETR has no built-in tracker. Install with:  pip install -e ".[rfdetr]"
 rfdetr = ["rfdetr>=1.9.1", "supervision>=0.22"]  # >=1.9: Apple MPS inference

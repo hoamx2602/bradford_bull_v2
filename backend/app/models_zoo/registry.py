@@ -154,6 +154,54 @@ def get_seg_model():
     return YOLO(resolve_weights(settings.bodyseg_seg_model))
 
 
+def shot_model_available() -> bool:
+    import importlib.util
+
+    return importlib.util.find_spec("transnetv2_pytorch") is not None
+
+
+@lru_cache
+def get_shot_model():
+    """TransNetV2 shot-boundary network (MIT, weights ship inside the wheel).
+
+    Runs on CPU (`shot_device`): its BatchNorm3d has no MPS kernel. Load it on
+    the job's main thread (`StructurePass.create`), never in a worker thread.
+    """
+    import os
+    import random
+
+    import numpy as np
+    import torch
+
+    # The upstream module and constructor change process-wide state: an MPS
+    # fallback env var at import; global seeds, deterministic algorithms and the
+    # cuDNN flags in __init__. Put every one of them back so other stages are
+    # unaffected.
+    env_key = "PYTORCH_ENABLE_MPS_FALLBACK"
+    env_before = os.environ.get(env_key)
+    det_before = (torch.are_deterministic_algorithms_enabled(),
+                  torch.is_deterministic_algorithms_warn_only_enabled())
+    cudnn_before = (torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark)
+    rng = (torch.get_rng_state(), np.random.get_state(), random.getstate())
+    try:
+        from transnetv2_pytorch import TransNetV2
+
+        dev = get_settings().shot_device
+        log.info("loading TransNetV2 shot model on %s", dev)
+        model = TransNetV2(device=dev)
+    finally:
+        if env_before is None:
+            os.environ.pop(env_key, None)
+        else:
+            os.environ[env_key] = env_before
+        torch.use_deterministic_algorithms(det_before[0], warn_only=det_before[1])
+        torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = cudnn_before
+        torch.set_rng_state(rng[0])
+        np.random.set_state(rng[1])
+        random.setstate(rng[2])
+    return model
+
+
 @lru_cache
 def device() -> str:
     d = resolve_device(get_settings().device)
