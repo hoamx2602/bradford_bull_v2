@@ -99,9 +99,26 @@ Quy ước git:
 - Dùng ngày tuyệt đối (2026-11-26), không viết "hôm qua".
 - Doc thiết kế mới: `docs/design/NN-chủ-đề.md`, và thêm một dòng vào `docs/design/00-index.md`.
 
-## 7. Định nghĩa "xong" (báo lại cho người dùng)
+## 7. Cải tiến phải tổng quát, không khớp riêng với clip test
+
+Clip đang có (5 × 26 s, kit sân nhà, một đài) chỉ đủ để **phát hiện** lỗi, không đủ để **chốt** giải pháp. Giải pháp phải vẫn đúng với video, kit, đài và trận mới. Mỗi cải tiến cần:
+
+1. **Cơ chế.** Viết nguyên nhân thành cơ chế kèm điều kiện xảy ra (fps, cỡ logo, số logo gần nhau, loại đồ hoạ của đài…). Không viết kiểu "clip H bị X".
+2. **Giải pháp nhắm vào cơ chế.** Ưu tiên bỏ hẳn cơ chế dễ vỡ, hoặc dùng đơn vị bất biến (giây, kích thước tương đối) thay cho số frame, pixel. Tham số buộc phải chỉnh thì kèm phân tích độ nhạy. Không chọn ngưỡng chỉ vì nó cho số đẹp trên clip test.
+3. **Test cơ chế.** Unit test bằng dữ liệu tổng hợp dựng đúng tình huống gây lỗi, không cần video (theo §5).
+4. **Kiểm tra không cần nhãn**, chạy được trên mọi video mới:
+   - 2 fps so với 30 fps;
+   - kết quả không đổi theo pha lấy mẫu;
+   - số không nhảy khi tham số đổi trong khoảng hợp lý.
+5. **Tách chẩn đoán và đánh giá.** Kết luận trên dữ liệu không dùng lúc chẩn đoán (kit khách, đài khác, trận đầy đủ). Chưa có dữ liệu đó thì ghi rõ là chưa có.
+6. **Ghi rõ phạm vi.** Doc và báo cáo phải nói những điều kiện nào bằng chứng **chưa** phủ.
+
+Ví dụ: tắt vote brand (design/03 §8.3). Cơ chế: lấy mẫu thưa làm việc nối box bằng IoU không tin được, nên mọi luật lan nhãn theo track đều khuếch đại lỗi nối. Điều này đúng với mọi áo có nhiều sponsor đặt gần nhau, không riêng gì clip H.
+
+## 8. Định nghĩa "xong" (báo lại cho người dùng)
 
 1. Test pass. `ruff` sạch trên file đã đổi. `python3 tools/repo_guard.py audit --workspace` sạch.
 2. Docs và `.env.example` đã cập nhật nếu có liên quan.
 3. Không có file lớn hay file data mới trong repo; output nằm đúng chỗ theo §1.
-4. Tóm tắt cho người dùng: đã làm gì, **chưa kiểm chứng được gì**, có việc nào người dùng cần tự làm không.
+4. Cải tiến đã qua §7: đã nêu cơ chế, có test cơ chế, và ghi các điều kiện chưa kiểm.
+5. Tóm tắt cho người dùng: đã làm gì, **chưa kiểm chứng được gì**, có việc nào người dùng cần tự làm không.
