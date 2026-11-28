@@ -5,7 +5,7 @@ nằm ở `bradford_bulls/tools/workspace/CLAUDE.md` (có version); sửa ở đ
 
 ```
 Bradford_Bulls_Project/
-├── bradford_bulls/                repo SOURCE (GitHub hoamx2602/bradford_bull_v2): backend, dashboard, training, registry, docs
+├── bradford_bulls/                repo SOURCE (GitHub hoamx2602/bradford_bull_v2): backend, dashboard, training, registry, docs, notebooks
 ├── bradford_bulls_data/           DATA ROOT, không git: models/, backend/ (DB, uploads, anchors), datasets/, media/, match_*
 ├── bradford_bulls_deliverables/   git local: video Remotion, artifacts gửi khách, deck, script demo
 ├── bradford_bulls_research/       git local: luận văn, paper, notes, literatures (PDF không track), archive/

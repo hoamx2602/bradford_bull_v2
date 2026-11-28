@@ -10,6 +10,7 @@ thói quen chung, luật này thắng.
 |---|---|---|
 | Code production: `backend/app`, `dashboard/`, script train `training/` | repo này | ✓ |
 | Script vận hành (CLI mỏng gọi vào `app.*`) | `backend/scripts/` | ✓ |
+| Notebook đọc / chạy pipeline từng bước (chứa nguyên văn code `app/`, không commit output) | `notebooks/` | ✓ |
 | Cấu hình CLB/giải: kit, logo, YAML slot/sponsor | `registry/<league>/clubs/<club>/` | ✓ |
 | Tài liệu sản phẩm (`docs/0x-*.md`), thiết kế (`docs/design/NN-*.md`) | `docs/` | ✓ |
 | Weights, runs, dataset, DB, upload, video, báo cáo xlsx | `../bradford_bulls_data/` | ✗ |
@@ -76,6 +77,10 @@ Quy ước git:
   - RF-DETR chỉ có một bộ nạp: `models_zoo/registry.get_rfdetr_logo_model` + `pipeline/detect_track._RFDETRBackend` (bản legacy trong `detectors.py` đã xoá 2026-11-28).
 - `logging` trong `app/`. `print` chỉ dùng trong `scripts/`.
 - `scripts/` là CLI mỏng (argparse + gọi hàm trong `app`), không chép logic nghiệp vụ.
+- `notebooks/` chứa nguyên văn code production trong các ô `%%module app.x.y`, để đọc và chạy từng bước mà không phải mở file. Nguồn đúng vẫn là `backend/app`:
+  - Sửa `app/` thì chạy `python notebooks/sync_code.py` trong cùng commit. `tests/test_notebooks_sync.py` báo đỏ nếu notebook lệch production.
+  - Thêm module vào pipeline thì thêm ô `%%module` vào notebook 00.
+  - Commit notebook đã xoá output (`jupyter nbconvert --clear-output --inplace notebooks/*.ipynb`).
 - Import nặng (`torch`, `rfdetr`, `ultralytics`, `transformers`) đặt lazy trong hàm, ở những module mà API có import.
 - Module mới nên dưới khoảng 400 dòng; tách theo trách nhiệm.
 - Không để code chết, khối comment-out, hay TODO không có tên người và ngày.
@@ -84,7 +89,7 @@ Quy ước git:
 ## 5. Test và chất lượng
 
 - Env: `conda run -n bradford_bulls_rfdetr …` (Mac). Không dùng Python hệ thống cho backend.
-- Trước mỗi commit: `cd backend && conda run -n bradford_bulls_rfdetr python -m pytest -q` phải pass. Ngày 2026-11-28: 101 test.
+- Trước mỗi commit: `cd backend && conda run -n bradford_bulls_rfdetr python -m pytest -q` phải pass. Ngày 2026-11-28: 102 test.
 - Sửa bug thì viết test tái hiện trước. Module mới phải có unit test.
 - Test không được phụ thuộc data root, GPU hay mạng. Dùng `tmp_path`, `monkeypatch`, mảng tổng hợp nhỏ. Test cần weights thật thì đánh dấu `@pytest.mark.slow` và đăng ký marker trong `backend/pyproject.toml`.
 - Lint: `ruff check backend training`. Mở rộng `select` trong `ruff.toml` thì sửa toàn bộ code trong cùng commit.
