@@ -19,6 +19,8 @@ export interface UploadMeta {
   audienceSize: number
   placementType: string
   cpmBase: number
+  currency: string          // GBP | USD | EUR: currency of cpmBase and the EMV
+  audienceSource: string    // where audienceSize comes from (BARB, club figure, ...)
   // Target-team kit worn in this match — drives the team filter's reference
   // bootstrap on the backend. "away" (black) | "home" (white).
   kit: string
@@ -81,6 +83,8 @@ export async function createJob(
   form.append('audienceSize', String(meta.audienceSize))
   form.append('placementType', meta.placementType)
   form.append('cpmBase', String(meta.cpmBase))
+  form.append('currency', meta.currency || 'GBP')
+  form.append('audienceSource', meta.audienceSource || '')
   form.append('kit', meta.kit || 'away')
 
   const res = await fetch(`${API_BASE}/api/jobs`, { method: 'POST', body: form })

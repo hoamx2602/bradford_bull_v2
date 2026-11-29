@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import type { MatchEntry } from '@/lib/types'
-import { formatCurrency, formatSeconds, formatDate } from '@/lib/utils'
+import { formatCurrency, formatSeconds, formatDate, currencyOf } from '@/lib/utils'
 
 interface Props {
   matches: MatchEntry[]
@@ -229,7 +229,7 @@ export default function VideoGallery({ matches, selectedId, onSelect, onRename }
                     Total EMV
                   </div>
                   <div className="num" style={{ fontSize: 14, fontWeight: 600, color: 'var(--c-spark)' }}>
-                    {formatCurrency(match.totalEmv)}
+                    {formatCurrency(match.totalEmv, currencyOf([match.result]))}
                   </div>
                 </div>
               </div>

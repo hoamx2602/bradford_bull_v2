@@ -16,7 +16,7 @@ import { MOCK_RESULT, MOCK_MATCHES, getBrandColor } from '@/lib/mock-data'
 import { listAnalyses, bodysegVideoUrl, teamdetVideoUrl, updateAnalysis } from '@/lib/api'
 import {
   formatCurrency, formatDate, formatNumber, formatSeconds,
-  exportCSV, exportPDF, aggregateBrands, filterMatches,
+  exportCSV, exportPDF, aggregateBrands, filterMatches, setDisplayCurrency, currencyOf,
 } from '@/lib/utils'
 import type { AnalysisResult, EventMeta, MatchEntry } from '@/lib/types'
 
@@ -387,6 +387,16 @@ export default function DashboardPage() {
     </button>
   )
 
+  // Values on screen are in one currency per view (design/08 W9): the selected
+  // match on its own tabs, the matches in scope on the portfolio / report tabs.
+  // Set during render so every formatter below uses it (single dashboard page;
+  // values that belong to one match pass that match's currency explicitly).
+  setDisplayCurrency(
+    activeTab === 'videos' || activeTab === 'body' ? currencyOf([result])
+      : activeTab === 'analytics' ? currencyOf(scopeMatches.map(m => m.result))
+        : currencyOf(matches.map(m => m.result)),
+  )
+
   return (
     <div style={{ minHeight: '100vh' }}>
       <Nav right={ExportBtn} />
@@ -540,7 +550,7 @@ export default function DashboardPage() {
                       key={m.id}
                       label={m.eventName}
                       sub={`${formatDate(m.date)} · ${m.logoCount} brands`}
-                      value={formatCurrency(m.totalEmv)}
+                      value={formatCurrency(m.totalEmv, currencyOf([m.result]))}
                       frac={portfolio.totalEmv ? m.totalEmv / Math.max(...matches.map(x => x.totalEmv)) : 0}
                       onClick={() => { setSelectedMatchId(m.id); setActiveTab('videos') }}
                     />
@@ -692,7 +702,9 @@ export default function DashboardPage() {
                             <span style={{ color: 'var(--c-wire-s)' }}>·</span>
                             <span>{formatDate(result.analyzedAt)}</span>
                             <span style={{ color: 'var(--c-wire-s)' }}>·</span>
-                            <span>{formatNumber(result.metadata.audienceSize)} viewers</span>
+                            <span title={result.metadata.audienceSource ? `Audience source: ${result.metadata.audienceSource}` : 'No audience source recorded'}>
+                              {formatNumber(result.metadata.audienceSize)} viewers{result.metadata.audienceSource ? ` (${result.metadata.audienceSource})` : ' (source not recorded)'}
+                            </span>
                             <span style={{ color: 'var(--c-wire-s)' }}>·</span>
                             <span>{result.metadata.placementType}</span>
                           </div>
@@ -881,7 +893,7 @@ export default function DashboardPage() {
                   <KpiCard label="Total Exposure" value={formatSeconds(agg.totalExposure)} sub={`${agg.segmentCount} appearances`} />
                   <KpiCard label="Matches Appeared" value={`${agg.matchCount} / ${matches.length}`} sub="Coverage across portfolio" />
                   <KpiCard label="Avg Visibility" value={`${(agg.avgVisibility * 100).toFixed(0)}%`} sub="Exposure-weighted" />
-                  <KpiCard label="EMV / Second" value={agg.totalExposure ? formatCurrency(agg.totalEmv / agg.totalExposure) : '—'} sub="Value efficiency" accent />
+                  <KpiCard label="Media value / exposure s" value={agg.totalExposure ? formatCurrency(agg.totalEmv / agg.totalExposure) : '—'} sub="Media equivalency, not a sale price or ROI" accent />
                   <KpiCard label="Quality Ratio" value={`${agg.totalExposure ? Math.round(agg.qualityExposure / agg.totalExposure * 100) : 0}%`} sub="Quality ÷ raw exposure" />
                 </div>
 
@@ -906,7 +918,7 @@ export default function DashboardPage() {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 32 }}>
                   <Section title="Brand Profile">
                     <RadarChart
-                      axes={['EMV', 'Exposure', 'Visibility', 'EMV / s', 'Consistency']}
+                      axes={['EMV', 'Exposure', 'Visibility', 'Value / s', 'Consistency']}
                       series={[
                         { name: agg.name, color: brandColor(agg.key), values: norm(metric(agg)) },
                         { name: 'Portfolio average', color: '#52525B', values: norm(avgVals) },
@@ -925,7 +937,7 @@ export default function DashboardPage() {
                           </div>
                           <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--c-spark)' }}>{best.m.eventName}</div>
                           <div style={{ fontSize: 12, color: 'var(--c-dim)', marginTop: 3 }}>
-                            {formatCurrency(best.emv)} · {formatSeconds(best.exposure)} on screen · {formatDate(best.m.date)}
+                            {formatCurrency(best.emv, currencyOf([best.m.result]))} · {formatSeconds(best.exposure)} on screen · {formatDate(best.m.date)}
                           </div>
                         </div>
                       )}
@@ -939,7 +951,7 @@ export default function DashboardPage() {
                           </div>
                           <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--c-ink)' }}>{bestEff.m.eventName}</div>
                           <div style={{ fontSize: 12, color: 'var(--c-dim)', marginTop: 3 }}>
-                            {formatCurrency(bestEff.emv / bestEff.exposure)}/s · {formatDate(bestEff.m.date)}
+                            {formatCurrency(bestEff.emv / bestEff.exposure, currencyOf([bestEff.m.result]))}/s · {formatDate(bestEff.m.date)}
                           </div>
                         </div>
                       )}
@@ -1075,7 +1087,7 @@ export default function DashboardPage() {
                 <KpiCard label="EMV" value={formatCurrency(scopeTotalEmv)} sub={scopeId === 'all' ? `${scopeMatches.length} matches in scope` : 'This match'} accent />
                 <KpiCard label="Total Exposure" value={formatSeconds(scopeTotalExposure)} sub="Raw on-screen time" />
                 <KpiCard label="Quality Exposure" value={formatSeconds(scopeTotalQuality)} sub={`${scopeTotalExposure ? Math.round(scopeTotalQuality / scopeTotalExposure * 100) : 0}% of raw exposure`} />
-                <KpiCard label="EMV / Second" value={scopeTotalExposure ? formatCurrency(scopeTotalEmv / scopeTotalExposure) : '—'} sub="Media value per exposed second" />
+                <KpiCard label="Media value / exposure s" value={scopeTotalExposure ? formatCurrency(scopeTotalEmv / scopeTotalExposure) : '—'} sub="Media equivalency, not a sale price or ROI" />
               </div>
 
               {/* Single-match scope: time-series + distribution charts */}
@@ -1230,7 +1242,7 @@ export default function DashboardPage() {
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
                       <tr style={{ borderBottom: '1px solid var(--c-wire)' }}>
-                        {['Brand', 'EMV', 'SoV', 'Exposure', 'Screen', 'Quality Ratio', 'Avg Visibility', 'EMV / s', 'Segments', ...(scopeResult ? [] : ['Matches'])].map(h => (
+                        {['Brand', 'EMV', 'SoV', 'Exposure', 'Screen', 'Quality Ratio', 'Avg Visibility', 'Value / s', 'Segments', ...(scopeResult ? [] : ['Matches'])].map(h => (
                           <th key={h} title={h === 'Screen' ? 'Screen seconds: detector presence of every kept detection, no visibility floor, each brand once per frame. Exposure drops detections below the floor; the precision of those below-floor detections is not verified.' : undefined} style={{
                             textAlign: h === 'Brand' ? 'left' : 'right',
                             padding: '12px 16px', fontSize: 10, fontWeight: 600,

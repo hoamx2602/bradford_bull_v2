@@ -7,7 +7,7 @@ from app.pipeline import pricing
 def test_placement_multipliers():
     assert pricing.placement_multiplier("Live Broadcast TV") == 1.0
     assert pricing.placement_multiplier("Live Stream") == 0.85
-    assert pricing.placement_multiplier("Highlight Clip") == 1.4
+    assert pricing.placement_multiplier("Highlight Clip") == 1.0   # design/08 W3
     assert pricing.placement_multiplier("Social Media") == 0.7
     assert pricing.placement_multiplier("unknown") == 1.0  # safe default
 

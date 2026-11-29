@@ -7,6 +7,18 @@
 > - **Giải pháp chọn.** Tách 3 lớp: (1) exposure audit không có tiền; (2) **30-second-equivalent adjusted impacts**, dùng một quality score q ≤ 1 công khai (size bão hoà, position nhẹ, SOV, legibility gate), audience riêng cho từng kênh; (3) tiền = impacts × CPT có nguồn, chạy Monte Carlo và báo cáo P5/P50/P95 dưới tên "Media Value Index (£)", không gọi là ROI.
 > - **Kết quả trên trận Full Match** (cùng dữ liệu, giả định Sky exclusive): gross P50 ≈ £107k, adjusted P50 ≈ £27k (P5–P95: £9k–£82k). Nếu chỉ là stream Sky Sports+/SL+: adjusted P50 ≈ £2,8k.
 > - **Chi phí:** khoảng 12–16 ngày công, không cần GPU. Validation cần khoảng 5 giờ label pairwise và một survey khoảng 200 người.
+>
+> **Trạng thái 2026-11-28.**
+> - **Lỗi ×30 (W1) đã được sửa trong code từ trước:** `pricing.py` chia cho spot 30 s (`time-normalised-v2`), test khẳng định đúng công thức. Gạch đầu dòng đầu của tóm tắt này đã cũ. `docs/05` còn công thức cũ, đã sửa; tài liệu LOGOS và notebook cũ ở repo research vẫn sai (W13, 08b P8).
+>
+> Người dùng duyệt các thay đổi sau:
+> - bỏ số khán giả mặc định 2,4 triệu; bắt buộc nhập kèm nguồn;
+> - bắt buộc nhập CPM (bỏ mặc định 22);
+> - hệ số highlight 1,4 → 1,0;
+> - chọn tiền tệ khi upload (mặc định GBP); analysis cũ được gán GBP vì CPM cũ không có đơn vị;
+> - đổi tên KPI "EMV / Second".
+>
+> Analysis cũ giữ nguyên số, chỉ ký hiệu $ thành £. Kết quả ở §8; việc còn lại ở [08b](08b-valuation-backlog.md).
 
 ---
 
@@ -509,3 +521,56 @@ Các nguồn học thuật cốt lõi (Carrillat 2015, Breuer & Rumpf, Boronczyk
 - `bradford_bulls_data/backend/app.db`, analyses `baf066216539` (Full Match), `1e25d6071d51` (M06 highlight), `69159b46ffc7` (M01)
 - `bradford_bulls_deliverables/artifacts/team_filter_eval/data/clip{A,C,D,E}_obs.json` (1.574 logo GT)
 - Script: `/private/tmp/claude-501/-Users-hoamai-Bradford-bradford-bulls-v2-copy-v3/37dfaba5-b52e-4cd0-aa2e-a4243fffc364/scratchpad/emv/{fm.py, clutter.py, mc.py}`
+
+---
+
+## 8. Đã làm và đo lại (2026-11-28)
+
+Nhánh `feat/temporal-timeline`. Không có script đo riêng; số kiểm bằng code và DB (chỉ đọc).
+
+### 8.1 Trạng thái từng điểm yếu
+
+| # | Trạng thái | Ở đâu |
+|---|---|---|
+| W1 Per-second (×30) | **Đã sửa từ trước** trong code (`REFERENCE_SPOT_SECONDS = 30`, `time-normalised-v2`). DB lưu `totalEmvUsd` = 56 353,85 cho trận "Full Match" (`baf066216539`, Q chưa làm tròn ≈ 32,02), không phải 1 691 184. `docs/05` sửa công thức (§8.2) | — |
+| W2 Audience 2,4 triệu mặc định | **Xong** (người dùng duyệt, §8.2) | 08b P3 |
+| W3 Highlight ×1,4 | **Xong:** 1,0 (người dùng duyệt) | 08b P3 |
+| W4 VQS làm discount | Chưa đổi; quyết cùng doc 06/07 khi có nhãn người | 07b X1 |
+| W5 Đếm trùng instance | **Xong** qua doc 01 (mỗi brand một lần mỗi frame) | — |
+| W6 Duration weight | Chưa đổi | 07b X1 |
+| W7 Clutter / SOV | Chưa làm | 07b X5 |
+| W8 Không có khoảng bất định | Chưa làm (cần khoảng giá trị có nguồn cho audience, CPT) | 08b P1 |
+| W9 USD, CPM không nguồn | **Phần lớn xong:** tiền tệ chọn khi upload (`Settings.default_currency` = GBP), lưu trong kết quả, dashboard và cả hai file CSV ghi đúng tiền tệ; analysis cũ gán GBP; CPM bắt buộc nhập trên dashboard. API và CLI vẫn mặc định 22 cho script cũ; chưa có bảng CPT có nguồn | 08b P2 |
+| W10 Một audience cho mọi kênh | Chưa làm | 08b P3 |
+| W11 Category / prime-time là uplift | Chưa bật (vẫn 1,0); nếu làm phải là discount | 08b P5 |
+| W12 Đóng khung "EMV / Second" | **Một phần:** KPI đổi thành "Media value / exposure s", phụ đề "Media equivalency, not a sale price or ROI"; cột "EMV / s" → "Value / s". Tên "EMV" ở các chỗ khác còn | 08b P6 |
+| W13 Ba implementation lệch nhau | **Một phần:** `docs/05` đúng công thức. `LOGOS_Exposure_Pricing_Algorithm.md` (research) và notebook pricing cũ chưa sửa | 08b P8 |
+
+### 8.2 Đã làm
+
+- **Docs/05:** công thức EMV có `/ 30` và giải thích vì sao (CPM là giá 1 000 lượt xem một spot 30 s).
+- **Số khán giả (W2):**
+  - Dashboard bỏ giá trị điền sẵn 2 400 000. Người upload phải nhập số khán giả và **nguồn** (vd. BARB, số của club).
+  - Nguồn lưu ở `jobs.audience_source` và `result.metadata.audienceSource`, hiện cạnh số khán giả trên trang trận ("… viewers (nguồn)"; không có thì ghi "source not recorded").
+  - API từ chối số khán giả âm (422).
+  - CLI `run_match_report.py` có thêm `--audience-source`.
+  - **Vì sao tổng quát:** cách này áp cho mọi trận và kênh. Số khán giả không còn mặc định một con số không có nguồn, và báo cáo luôn cho biết số đó lấy từ đâu.
+- **Highlight (W3):** `PLACEMENT_MULTIPLIERS` cho highlight = 1,0. Khác biệt giữa highlight và live nằm ở số khán giả nhập riêng. EMV của analysis highlight mới bằng 1/1,4 ≈ 71 % so với cách cũ, với cùng số khán giả.
+- **Tiền tệ (W9):**
+  - Upload chọn `currency` (mặc định `Settings.default_currency` = GBP; USD, EUR; khác → 422), lưu ở `jobs.currency` và `result.metadata.currency`.
+  - Đây là tiền tệ của CPM và của mọi giá trị EMV, kể cả các trường mang tên lịch sử `emvUsd` / `totalEmvUsd` (không đổi tên để khỏi vỡ API).
+  - **Analysis cũ = GBP** (người dùng quyết): CPM 22 cũ chưa từng có tiền tệ, và W9 cho thấy USD là nhãn sai cho club UK. Migration đặt `GBP` cho các job cũ; analysis cũ không có `metadata.currency` cũng được đọc là GBP. Số không đổi, chỉ đổi ký hiệu.
+  - Dashboard hiện ký hiệu theo từng view; số thuộc một trận dùng tiền tệ của trận đó. Nếu sau này có trận USD/EUR, các view gộp sẽ hiện số kèm "(mixed currencies)"; khi đó các phép cộng và thị phần vẫn cộng lẫn không quy đổi, nên cần bộ lọc tiền tệ (08b P10).
+  - CSV: nút Export CSV ghi `EMV (<tiền tệ>)`; `/export.csv` thêm cột `currency` (cột `emv_usd` giữ tên cũ).
+- **CPM:** dashboard bỏ giá trị điền sẵn 22, bắt buộc nhập CPM > 0 theo tiền tệ đã chọn; API từ chối CPM ≤ 0. API và CLI vẫn mặc định 22 cho script cũ.
+- **Tên KPI (W12):** xem bảng §8.1.
+- **Analysis cũ không đổi số.** [ĐO-DA, truy vấn chỉ đọc `select audience_size, placement_type, cpm_base, count(*) from jobs group by …` trên `bradford_bulls_data/backend/app.db`, 2026-11-28]: 49 job; 25 dùng 2 400 000 khán giả, 24 dùng 0 (EMV = 0); 8 là "Highlight Clip" (×1,4: M02–M08, M11); tất cả CPM 22. Các số này vẫn hiện như cũ, ký hiệu £.
+- **Kiểm:**
+  - `test_pricing` (highlight 1,0);
+  - `test_api`: tiền tệ và nguồn khán giả đi vào `metadata`; CSV có cột `currency`; từ chối tiền tệ lạ, khán giả âm, CPM ≤ 0;
+  - `test_currency_migration`: `init_db` trên bảng `jobs` kiểu cũ thêm `currency = GBP`, nguồn rỗng;
+  - tổng 123 test pass, `tsc` sạch. Dashboard không có test runner, nên `currencyOf` / MIXED chưa có test.
+
+### 8.3 Chưa làm
+
+Danh sách, lý do và điều kiện xong: [08b-valuation-backlog.md](08b-valuation-backlog.md).

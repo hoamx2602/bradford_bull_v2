@@ -35,7 +35,7 @@ from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
-from app.config import APP_DATA_DIR, DATA_ROOT  # noqa: E402
+from app.config import APP_DATA_DIR, DATA_ROOT, SUPPORTED_CURRENCIES  # noqa: E402
 
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv", ".m4v", ".ts", ".webm"}
 
@@ -65,6 +65,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="override the logo detector backend (default: backend/.env)")
     p.add_argument("--audience", type=int, default=0, help="audience size for EMV")
     p.add_argument("--cpm", type=float, default=22.0, help="base CPM for EMV")
+    p.add_argument("--currency", default=None, choices=sorted(SUPPORTED_CURRENCIES),
+                   help="currency of --cpm and the EMV (default: Settings.default_currency)")
+    p.add_argument("--audience-source", default="", help="where --audience comes from (BARB, club figure, ...)")
     p.add_argument("--placement", default="Live Broadcast TV",
                    help="placement type for EMV")
     p.add_argument("--team-refs", type=Path, default=None,
@@ -275,6 +278,7 @@ def run_one(video: Path, args: argparse.Namespace) -> Path | None:
             event_name=event, video_name=video.name, storage_key=storage_key,
             audience_size=args.audience, placement_type=args.placement,
             cpm_base=args.cpm, kit=args.kit, team_refs_key=refs_key,
+            currency=args.currency or get_settings().default_currency, audience_source=args.audience_source,
         )
         job_id = job.id
 

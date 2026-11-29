@@ -126,6 +126,10 @@ def rfdetr_checkpoint_meta(checkpoint: str) -> dict:
     return {}
 
 
+# Currencies an upload may price in (design/08 W9); EMV is in the CPM's currency.
+SUPPORTED_CURRENCIES = frozenset({"GBP", "USD", "EUR"})
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_DIR / ".env"),
@@ -348,6 +352,10 @@ class Settings(BaseSettings):
     # small or blurred logos, which changes brand shares. Replacing it is
     # design/06-07 work, pending a decision.
     visibility_floor: float = 0.02
+    # Currency of CPM and EMV when an upload names none; also the currency of
+    # analyses from before 2026-11-28, whose CPM had no stated currency (user
+    # decision, design/08 §8). Uploads may choose one of SUPPORTED_CURRENCIES.
+    default_currency: str = "GBP"
     # Brand-level runs bridge absences up to this many seconds (in time, not
     # samples, so segments don't change with SAMPLE_FPS). Runs also break at cuts.
     segment_gap_seconds: float = 1.0

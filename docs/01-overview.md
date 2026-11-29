@@ -12,7 +12,7 @@ Hệ thống nhận video broadcast → tự động:
 2. **Chỉ đếm logo trên cầu thủ Bradford** — loại logo trùng trên áo đối thủ,
    trọng tài, biển LED (xem [Team filter](04-team-filter.md))
 3. **Chấm điểm visibility** từng lần xuất hiện (kích thước, vị trí, độ tin cậy)
-4. **Quy ra EMV** (USD) theo công thức ngành (xem [Exposure & EMV](05-exposure-emv.md))
+4. **Quy ra EMV** (theo tiền tệ của CPM, mặc định GBP) theo công thức ngành (xem [Exposure & EMV](05-exposure-emv.md))
 5. **Gán logo vào vị trí trên cơ thể** (18 kit slot: ngực giữa, lưng trên, shorts sau...)
    → làm cơ sở pricing model theo vị trí đặt logo
 

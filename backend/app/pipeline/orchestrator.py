@@ -56,6 +56,8 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
             "audience_size": job.audience_size,
             "placement_type": job.placement_type,
             "cpm_base": job.cpm_base,
+            "audience_source": getattr(job, "audience_source", "") or "",
+            "currency": getattr(job, "currency", None) or settings.default_currency,
             "kit": getattr(job, "kit", None) or "away",
             "team_refs_key": getattr(job, "team_refs_key", None),
         }
@@ -369,6 +371,8 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
             audience_size=ctx["audience_size"],
             placement_type=ctx["placement_type"],
             cpm_base=ctx["cpm_base"],
+            audience_source=ctx["audience_source"],
+            currency=ctx["currency"],
             logos=logos,
             body_zones=body.result(),
             detection_timeline=timeline.build_detection_timeline(timeline_dets, timeline_fps),

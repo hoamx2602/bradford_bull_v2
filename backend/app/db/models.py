@@ -47,6 +47,10 @@ class Job(Base):
     audience_size: Mapped[int] = mapped_column(Integer, default=0)
     placement_type: Mapped[str] = mapped_column(String(64), default="Live Broadcast TV")
     cpm_base: Mapped[float] = mapped_column(Float, default=22.0)
+    # Where the audience figure came from (BARB, club figure, ...); design/08 W2.
+    audience_source: Mapped[str] = mapped_column(String(256), default="")
+    # Currency of cpm_base and therefore of every EMV value (design/08 W9).
+    currency: Mapped[str] = mapped_column(String(8), default="GBP")
     # Which target-team kit this match uses (drives the team filter's
     # reference bootstrap): "away" (black) or "home" (white).
     kit: Mapped[str] = mapped_column(String(16), default="away")

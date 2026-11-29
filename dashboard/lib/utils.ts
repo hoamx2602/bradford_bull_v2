@@ -13,10 +13,30 @@ export function formatSeconds(seconds: number): string {
   return s > 0 ? `${m}m ${s}s` : `${m}m`
 }
 
-export function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat('en-US', {
+// Currency of the values on screen (design/08 W9). EMV is in the currency of the
+// CPM entered at upload; analyses before 2026-11-28 have none and count as GBP
+// (their CPM had no stated currency; user decision, design/08 §8).
+// The dashboard sets it per view before rendering; 'MIXED' = values in more than
+// one currency, which must not be shown under a single symbol.
+export const LEGACY_CURRENCY = 'GBP'
+let displayCurrency = LEGACY_CURRENCY
+
+export function setDisplayCurrency(code: string): void {
+  displayCurrency = code
+}
+
+export function currencyOf(results: AnalysisResult[]): string {
+  const set = new Set(results.map(r => r.metadata?.currency ?? LEGACY_CURRENCY))
+  return set.size === 1 ? Array.from(set)[0] : set.size === 0 ? LEGACY_CURRENCY : 'MIXED'
+}
+
+export function formatCurrency(amount: number, currency: string = displayCurrency): string {
+  if (currency === 'MIXED') {
+    return `${new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 }).format(amount)} (mixed currencies)`
+  }
+  return new Intl.NumberFormat(currency === 'GBP' ? 'en-GB' : 'en-US', {
     style: 'currency',
-    currency: 'USD',
+    currency,
     maximumFractionDigits: 0,
   }).format(amount)
 }
@@ -108,7 +128,7 @@ export function exportPDF(): void {
 }
 
 export function exportCSV(result: AnalysisResult): void {
-  const header = ['Brand', 'Total Exposure (s)', 'Quality Exposure (s)', 'Avg Visibility', 'Segments', 'Longest Segment (s)', 'EMV (USD)', 'Screen (s)']
+  const header = ['Brand', 'Total Exposure (s)', 'Quality Exposure (s)', 'Avg Visibility', 'Segments', 'Longest Segment (s)', `EMV (${currencyOf([result])})`, 'Screen (s)']
   const rows = result.logos.map(l => [
     l.name,
     l.totalExposureSeconds,

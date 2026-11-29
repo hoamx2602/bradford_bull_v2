@@ -46,6 +46,8 @@ class JobRepository:
         cpm_base: float,
         kit: str = "away",
         team_refs_key: str | None = None,
+        audience_source: str = "",
+        currency: str = "GBP",
     ) -> Job:
         job = Job(
             id=_new_id(),
@@ -59,6 +61,8 @@ class JobRepository:
             cpm_base=cpm_base,
             kit=kit,
             team_refs_key=team_refs_key,
+            audience_source=audience_source,
+            currency=currency,
         )
         self.s.add(job)
         self.s.commit()

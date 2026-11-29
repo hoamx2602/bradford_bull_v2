@@ -45,6 +45,10 @@ def init_db() -> None:
             "ALTER TABLE analyses ADD COLUMN teamdet_key VARCHAR(512)",
             "ALTER TABLE analyses ADD COLUMN facts_json JSON",
             "ALTER TABLE location_configs ADD COLUMN brand_key_away VARCHAR(64)",
+            "ALTER TABLE jobs ADD COLUMN audience_source VARCHAR(256) DEFAULT ''",
+            # rows from before 2026-11-28: CPM had no stated currency; user decision
+            # (design/08 §8): treat them as GBP like new uploads (Settings.default_currency)
+            "ALTER TABLE jobs ADD COLUMN currency VARCHAR(8) DEFAULT 'GBP'",
         ):
             try:
                 conn.exec_driver_sql(ddl)

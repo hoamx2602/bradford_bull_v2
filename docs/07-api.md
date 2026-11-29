@@ -15,7 +15,9 @@ Multipart form:
 | `eventName` | str | ✓ | |
 | `audienceSize` | int | ✓ | đầu vào EMV |
 | `placementType` | str | | default "Live Broadcast TV" |
-| `cpmBase` | float | | default 22.0 |
+| `cpmBase` | float | | default 22.0 (script cũ), > 0, theo `currency`; dashboard bắt buộc nhập |
+| `currency` | str | | `GBP` (mặc định, `Settings.default_currency`) / `USD` / `EUR`; khác → 422 |
+| `audienceSource` | str | | nguồn của `audienceSize` (dashboard bắt buộc) |
 | `kit` | str | | `away` (default) \| `home` — cho team filter |
 
 Response `201`: `{"jobId": "...", "status": "queued"}`
@@ -48,7 +50,7 @@ Các khóa chính của AnalysisResult:
 {
   "id": "...", "eventName": "...", "videoName": "...",
   "videoDurationSeconds": 4800.0, "analyzedAt": "ISO",
-  "metadata": {"audienceSize":..., "placementType":"...", "cpmBase":..., "placementMultiplier":...},
+  "metadata": {"audienceSize":..., "audienceSource":"...", "placementType":"...", "cpmBase":..., "currency":"GBP", "placementMultiplier":...},
   "logos": [{"id","name","class","segments":[{"startTime","endTime","avgVisibility","durationWeight"}],
              "totalExposureSeconds","qualityExposureSeconds","avgVisibilityScore",
              "segmentCount","longestSegmentSeconds","emvUsd","screenSeconds"}],
@@ -70,7 +72,7 @@ Các khóa chính của AnalysisResult:
 |---|---|
 | `GET /api/analyses/{id}/video` | MP4 preview có box detection + **audio gốc** |
 | `GET /api/analyses/{id}/bodyseg-video` | MP4 overlay body-part + audio |
-| `GET /api/analyses/{id}/export.csv` | CSV per-brand metrics |
+| `GET /api/analyses/{id}/export.csv` | CSV per-brand metrics; cột `emv_usd` giữ tên cũ, giá trị theo cột `currency`; thêm `screen_seconds` |
 
 ## Health
 

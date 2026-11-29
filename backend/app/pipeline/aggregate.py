@@ -23,6 +23,8 @@ def build_analysis_result(
     body_zones: list[dict],
     detection_timeline: list[dict],
     frames_analyzed: int,
+    audience_source: str = "",
+    currency: str = "GBP",
 ) -> dict:
     # Strip private helper keys before serialising.
     clean_logos = []
@@ -47,6 +49,9 @@ def build_analysis_result(
             "audienceSize": audience_size,
             "placementType": placement_type,
             "cpmBase": cpm_base,
+            # EMV values (incl. the historical "emvUsd" fields) are in this currency.
+            "currency": currency,
+            "audienceSource": audience_source,
             "referenceSpotSeconds": REFERENCE_SPOT_SECONDS,
             "emvModelVersion": "time-normalised-v2",
             "placementMultiplier": placement_multiplier(placement_type),

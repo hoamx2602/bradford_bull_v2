@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.schemas import JobCreated, JobStatusOut
-from app.config import get_settings
+from app.config import SUPPORTED_CURRENCIES, get_settings
 from app.db.base import get_session
 from app.db.repository import JobRepository
 from app.jobs import get_queue
@@ -54,6 +54,7 @@ async def upload_video(video: UploadFile = File(...)) -> dict:
     }
 
 
+
 @router.post("", response_model=JobCreated, status_code=201)
 async def create_job(
     video: UploadFile | None = File(None),
@@ -65,6 +66,8 @@ async def create_job(
     placementType: str = Form("Live Broadcast TV"),
     cpmBase: float = Form(22.0),
     kit: str = Form("away"),
+    audienceSource: str = Form(""),
+    currency: str | None = Form(None),
     session: Session = Depends(get_session),
 ) -> JobCreated:
     # Either a fresh upload (legacy one-shot path) or a key from /upload (the
@@ -81,6 +84,13 @@ async def create_job(
     kit_norm = kit.strip().lower()
     if kit_norm not in {"home", "away"}:
         kit_norm = "away"
+    currency_norm = (currency or get_settings().default_currency).strip().upper()
+    if currency_norm not in SUPPORTED_CURRENCIES:
+        raise HTTPException(status_code=422, detail=f"currency must be one of {sorted(SUPPORTED_CURRENCIES)}")
+    if audienceSize < 0:
+        raise HTTPException(status_code=422, detail="audienceSize must be >= 0")
+    if cpmBase <= 0:
+        raise HTTPException(status_code=422, detail="cpmBase must be > 0")
 
     job = JobRepository(session).create(
         event_name=eventName.strip(),
@@ -91,6 +101,8 @@ async def create_job(
         cpm_base=cpmBase,
         kit=kit_norm,
         team_refs_key=teamRefsKey or None,
+        audience_source=audienceSource.strip()[:256],
+        currency=currency_norm,
     )
 
     get_queue().enqueue(job.id)

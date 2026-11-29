@@ -9,7 +9,7 @@
 ```
 [Tầng 1] Visibility Score   — mỗi detection, mỗi frame      (visibility.py)
 [Tầng 2] Exposure Score     — gộp theo thời gian, per brand  (exposure.py)
-[Tầng 3] EMV                — quy ra USD                     (pricing.py)
+[Tầng 3] EMV                — quy ra tiền (tiền tệ của CPM)   (pricing.py)
 ```
 
 ### Tầng 1 — Visibility (0..1 mỗi detection)
@@ -60,11 +60,26 @@ Quality Exposure (giây)            = Σ segment: duration_weight(presence) × �
 ### Tầng 3 — EMV
 
 ```
-EMV = QualityExposure(s) × (CPM / 1000) × AudienceSize × PlacementMultiplier
+EMV = (QualityExposure(s) / 30) × (CPM / 1000) × AudienceSize × PlacementMultiplier
 ```
 
-- `CPM`, `AudienceSize` nhập khi upload; `PlacementMultiplier` theo loại
-  placement (Live TV 1.0 · Highlight 1.4 · Stream 0.85 · Social 0.7).
+CPM là giá của 1 000 lượt xem một spot 30 s, nên quality-second phải chia cho độ dài
+spot tham chiếu (30 s, `pricing.REFERENCE_SPOT_SECONDS`, `emvModelVersion =
+time-normalised-v2`). Bản cũ của tài liệu này thiếu `/ 30`, tức đếm mỗi giây như một
+spot 30 s (×30; design/08 W1). Code đã đúng; tài liệu sửa 2026-11-28.
+
+- `CPM`, `AudienceSize` nhập khi upload. Từ 2026-11-28 (design/08 §8):
+  - **không có số khán giả mặc định**: người upload nhập số của đúng kênh phát, kèm
+    **nguồn** (`audienceSource`, vd. BARB, số của club), lưu và hiện trên báo cáo;
+  - **tiền tệ** (`currency`: GBP mặc định, USD, EUR) là tiền tệ của CPM và của mọi giá
+    trị EMV, kể cả các trường có tên lịch sử `emvUsd` / `totalEmvUsd`. Analysis trước
+    2026-11-28 được tính là GBP (CPM cũ không có tiền tệ; người dùng quyết);
+  - **CPM bắt buộc nhập** trên dashboard (không còn điền sẵn 22); API từ chối CPM ≤ 0.
+- `PlacementMultiplier` theo loại placement: Live TV 1.0 · Highlight **1.0** (trước
+  2026-11-28 là 1.4: highlight có khán giả riêng, nhập riêng, không được nhân thêm trên
+  khán giả của trận live; design/08 W3) · Stream 0.85 · Social 0.7.
+- EMV là giá trị tương đương quảng cáo (media equivalency), không phải giá bán hay ROI;
+  dashboard gọi chỉ số chia theo giây là "Media value / exposure s".
 
 ## Body zones — 18 kit sponsor slot
 

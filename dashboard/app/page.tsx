@@ -18,7 +18,7 @@ import {
 const PLACEMENTS = [
   { value: 'live-tv', label: 'Live Broadcast TV', mult: 1.0 },
   { value: 'live-stream', label: 'Live Stream', mult: 0.85 },
-  { value: 'highlight', label: 'Highlight Clip', mult: 1.4 },
+  { value: 'highlight', label: 'Highlight Clip', mult: 1.0 },   // was 1.4 (design/08 W3)
   { value: 'social', label: 'Social Media', mult: 0.7 },
 ]
 
@@ -33,9 +33,13 @@ export default function UploadPage() {
   const [file, setFile] = useState<File | null>(null)
   const [dragging, setDragging] = useState(false)
   const [eventName, setEventName] = useState('')
-  const [audience, setAudience] = useState('2400000')
+  // No default audience (design/08 W2): it must be the broadcast's own figure, with a source.
+  const [audience, setAudience] = useState('')
+  const [audienceSource, setAudienceSource] = useState('')
+  const [currency, setCurrency] = useState('GBP')
   const [placement, setPlacement] = useState('live-tv')
-  const [cpm, setCpm] = useState('22')
+  // No default CPM (design/08 §8): the channel's own rate, in the chosen currency.
+  const [cpm, setCpm] = useState('')
   const [kit, setKit] = useState('away')
 
   const [busy, setBusy] = useState<'' | 'upload' | 'submit'>('')
@@ -77,10 +81,13 @@ export default function UploadPage() {
     audienceSize: parseInt(audience),
     placementType: PLACEMENTS.find(p => p.value === placement)?.label ?? 'Live Broadcast TV',
     cpmBase: parseFloat(cpm),
+    currency,
+    audienceSource: audienceSource.trim(),
     kit,
   })
 
-  const canContinue = !!(file && eventName.trim() && audience && cpm) && busy === ''
+  const canContinue = !!(file && eventName.trim() && audience && parseInt(audience) >= 0 && audienceSource.trim()
+    && cpm && parseFloat(cpm) > 0) && busy === ''
 
   // Step 1 -> 2: upload the video, then cluster its players for team picking.
   const onContinue = async () => {
@@ -269,9 +276,17 @@ export default function UploadPage() {
                   <label style={label}>Audience Size</label>
                   <input
                     type="number"
-                    placeholder="2400000"
+                    min={0}
+                    placeholder="viewers of this broadcast"
                     value={audience}
                     onChange={e => setAudience(e.target.value)}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Source, e.g. BARB 4-screen avg, club figure"
+                    value={audienceSource}
+                    onChange={e => setAudienceSource(e.target.value)}
+                    style={{ marginTop: 8 }}
                   />
                 </div>
                 <div style={{ position: 'relative' }}>
@@ -288,13 +303,19 @@ export default function UploadPage() {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                 <div>
-                  <label style={label}>CPM Base (USD)</label>
-                  <input
-                    type="number"
-                    placeholder="22"
-                    value={cpm}
-                    onChange={e => setCpm(e.target.value)}
-                  />
+                  <label style={label}>CPM Base ({currency})</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      type="number"
+                      placeholder="rate per 1,000 impacts"
+                      min={0}
+                      value={cpm}
+                      onChange={e => setCpm(e.target.value)}
+                    />
+                    <select value={currency} onChange={e => setCurrency(e.target.value)} style={{ width: 90 }}>
+                      {['GBP', 'USD', 'EUR'].map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
                 </div>
                 <div style={{ position: 'relative' }}>
                   <label style={label}>Bradford Kit</label>

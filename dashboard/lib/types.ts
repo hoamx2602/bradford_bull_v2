@@ -45,6 +45,10 @@ export interface AnalysisResult {
     audienceSize: number
     placementType: string
     cpmBase: number
+    // currency of cpmBase and of every EMV value (incl. the historical *Usd field
+    // names); absent before 2026-11-28 = GBP (legacy, design/08 §8)
+    currency?: string
+    audienceSource?: string
     referenceSpotSeconds?: number
     emvModelVersion?: string
     placementMultiplier: number

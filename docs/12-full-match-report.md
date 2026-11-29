@@ -59,6 +59,10 @@ file + cùng kit) sẽ được **export lại luôn** thay vì chạy detection
 | `--team-refs <file.pkl>` | Dùng reference đội đã biết là đúng thay vì tự bootstrap. |
 | `--export-only <analysis_id>` | Không chạy detection, chỉ xuất lại Excel từ analysis đã có. |
 | `--criteria size,position,...` | Xuất thử với một bộ tiêu chí AI khác mà không đổi Settings. |
+| `--audience N` | Số khán giả của kênh phát (mặc định 0 → EMV = 0). |
+| `--audience-source "..."` | Nguồn của `--audience` (BARB, số của club…), ghi vào kết quả. |
+| `--cpm X` | CPM của kênh (mặc định 22, chưa có nguồn; design/08b P2). |
+| `--currency GBP\|USD\|EUR` | Tiền tệ của CPM và EMV (mặc định `Settings.default_currency` = GBP). |
 
 ---
 

@@ -29,8 +29,10 @@ PLACEMENT_MULTIPLIERS: dict[str, float] = {
     "live broadcast tv": 1.00,
     "live stream": 0.85,
     "live stream online": 0.85,
-    "highlight clip": 1.40,
-    "highlight": 1.40,
+    # 1.0 since 2026-11-28 (design/08 W3): a highlight has its own audience, entered
+    # separately; it is not worth 40 % more than live on the live audience.
+    "highlight clip": 1.00,
+    "highlight": 1.00,
     "social media": 0.70,
     "social media clip": 0.70,
 }

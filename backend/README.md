@@ -125,7 +125,7 @@ docker compose up --build        # serves on :8000, mounts the trained weights
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/api/jobs` | multipart upload (`video` + `eventName,audienceSize,placementType,cpmBase`) → `{jobId}` |
+| POST | `/api/jobs` | multipart upload (`video` + `eventName,audienceSize,audienceSource,placementType,cpmBase,currency`) → `{jobId}` |
 | GET  | `/api/jobs/{id}` | poll `{status, progress, stage, stageDetail, analysisId?, error?}` |
 | GET  | `/api/analyses` | list (dashboard match selector) |
 | GET  | `/api/analyses/{id}` | full `AnalysisResult` (matches `lib/types.ts`) |

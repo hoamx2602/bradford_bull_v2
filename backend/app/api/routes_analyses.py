@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.schemas import MatchEntryOut
 from app.api.xlsx_export import build_location_workbook
-from app.config import SPONSOR_DISPLAY, display_name, normalize_class
+from app.config import SPONSOR_DISPLAY, display_name, get_settings, normalize_class
 from app.db.base import get_session
 from app.db.models import Analysis, Job
 from app.db.repository import AnalysisRepository, SettingsRepository
@@ -326,7 +326,7 @@ def export_csv(analysis_id: str, session: Session = Depends(get_session)):
         [
             "brand", "class", "total_exposure_seconds", "quality_exposure_seconds",
             "avg_visibility_score", "segment_count", "longest_segment_seconds", "emv_usd",
-            "screen_seconds",
+            "screen_seconds", "currency",
         ]
     )
     for logo in a.result_json.get("logos", []):
@@ -336,6 +336,8 @@ def export_csv(analysis_id: str, session: Session = Depends(get_session)):
                 logo["qualityExposureSeconds"], logo["avgVisibilityScore"],
                 logo["segmentCount"], logo["longestSegmentSeconds"], logo.get("emvUsd", 0),
                 logo.get("screenSeconds", ""),
+                # emv_usd is a historical column name: the value is in this currency
+                (a.result_json.get("metadata") or {}).get("currency") or get_settings().default_currency,
             ]
         )
     buf.seek(0)

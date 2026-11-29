@@ -60,6 +60,8 @@ def test_upload_poll_fetch(client, synthetic_video):
                 "audienceSize": "1000000",
                 "placementType": "Live Broadcast TV",
                 "cpmBase": "22",
+                "currency": "gbp",
+                "audienceSource": "BARB 4-screen, test",
             },
         )
     assert r.status_code == 201, r.text
@@ -93,6 +95,8 @@ def test_upload_poll_fetch(client, synthetic_video):
     assert isinstance(a["logos"], list)
     assert len(a["bodyZones"]) == 18
     assert a["metadata"]["placementMultiplier"] == 1.0
+    assert a["metadata"]["currency"] == "GBP"                       # design/08 W9
+    assert a["metadata"]["audienceSource"] == "BARB 4-screen, test"   # design/08 W2
     assert a["detector"]["backend"] == "stub"  # orchestrator records provenance
     assert a["screenSummary"]["total"] == 0 and a["screenSummary"]["brands"] == []
 
@@ -102,6 +106,7 @@ def test_upload_poll_fetch(client, synthetic_video):
     csv = client.get(f"/api/analyses/{analysis_id}/export.csv")
     assert csv.status_code == 200
     assert "brand" in csv.text
+    assert csv.text.splitlines()[0].endswith("screen_seconds,currency")
 
 
 def test_failed_team_filter_is_reported_not_silent(client, synthetic_video, monkeypatch):
@@ -129,3 +134,12 @@ def test_failed_team_filter_is_reported_not_silent(client, synthetic_video, monk
     tf = client.get(f"/api/analyses/{s['analysisId']}").json()["teamFilter"]
     assert tf["enabled"] is False and tf["dropped"] == 0
     assert "boom" in tf["error"]
+
+
+def test_upload_rejects_unknown_currency_and_negative_audience(client, synthetic_video):
+    for extra in ({"currency": "XYZ"}, {"audienceSize": "-1"}, {"cpmBase": "0"}):
+        data = {"eventName": "x", "audienceSize": "10", "placementType": "Live Broadcast TV", "cpmBase": "22"}
+        data.update(extra)
+        with synthetic_video.open("rb") as fh:
+            r = client.post("/api/jobs", files={"video": ("synthetic.mp4", fh, "video/mp4")}, data=data)
+        assert r.status_code == 422, (extra, r.text)
