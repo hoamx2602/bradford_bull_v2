@@ -293,7 +293,9 @@ def build_refs_from_video(video_path: Path, kit: str) -> dict | None:
                  "n_target": n_pick, "n_other": len(assignments) - n_pick},
     }
 
-    # Debug copy for inspection / reuse.
+    # Debug copy for inspection / reuse (off in tests: Settings.team_save_debug_refs).
+    if not get_settings().team_save_debug_refs:
+        return refs
     try:
         dbg = APP_DATA_DIR / "auto_refs"
         dbg.mkdir(parents=True, exist_ok=True)

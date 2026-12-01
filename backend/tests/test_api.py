@@ -99,6 +99,8 @@ def test_upload_poll_fetch(client, synthetic_video):
     assert a["metadata"]["audienceSource"] == "BARB 4-screen, test"   # design/08 W2
     assert a["detector"]["backend"] == "stub"  # orchestrator records provenance
     assert a["screenSummary"]["total"] == 0 and a["screenSummary"]["brands"] == []
+    assert {f["code"] for f in a["health"]} >= {"no_detections"}      # design/09: silent failure flagged
+    assert a["runManifest"]["sampleFps"] == 2
 
     # List + CSV export.
     lst = client.get("/api/analyses").json()

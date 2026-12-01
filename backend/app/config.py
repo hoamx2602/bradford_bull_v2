@@ -331,6 +331,7 @@ class Settings(BaseSettings):
     team_pose_torso: bool = True          # locate the shirt from pose keypoints,
                                           # not the bbox band (close-up footage)
     team_keep_unassigned: bool = False    # keep logos not attached to any person
+    team_save_debug_refs: bool = True     # copy bootstrapped refs to DATA_ROOT/backend/auto_refs
 
     # ── Team-detection overlay video ─────────────────────────────────────
     # Standalone video showing the team filter's view: tracked persons boxed
@@ -356,6 +357,15 @@ class Settings(BaseSettings):
     # analyses from before 2026-11-28, whose CPM had no stated currency (user
     # decision, design/08 §8). Uploads may choose one of SUPPORTED_CURRENCIES.
     default_currency: str = "GBP"
+    # Analysis health card thresholds (design/09 §8): warn when the team filter drops
+    # at least this share of detections, when at least this share of its decisions
+    # rest on the keep/drop policy, and when exposure seconds fall below this share
+    # of Screen seconds (visibility floor).
+    health_team_drop_rate: float = Field(default=0.6, ge=0, le=1)
+    health_policy_share: float = Field(default=0.5, ge=0, le=1)
+    health_floor_kept_share: float = Field(default=0.3, ge=0, le=1)
+    # Overrides `git describe` in the run manifest (deploys without .git).
+    code_version: str = ""
     # Brand-level runs bridge absences up to this many seconds (in time, not
     # samples, so segments don't change with SAMPLE_FPS). Runs also break at cuts.
     segment_gap_seconds: float = 1.0

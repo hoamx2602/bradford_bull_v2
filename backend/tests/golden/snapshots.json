@@ -1,0 +1,86 @@
+{
+ "G": {
+  "amberFlags": [
+   "team_decided_by_policy"
+  ],
+  "classNamesHash": "004867c3793a",
+  "detectorSha": "de1ba82c71c52765",
+  "graphics": [
+   "top_notch"
+  ],
+  "manifest": {
+   "brandVote": false,
+   "detectorConf": 0.2,
+   "sampleFps": 2.0,
+   "segmentGapSeconds": 1.0,
+   "structureEnabled": true,
+   "teamFilterEnabled": true,
+   "teamKeepUnassigned": false,
+   "teamKeepUnknown": false,
+   "visibilityFloor": 0.02
+  },
+  "redFlags": [],
+  "reported": {
+   "asc_group": 1.0,
+   "atm": 1.0,
+   "bartercard": 0.5,
+   "ellgren": 1.0,
+   "fairway": 1.5,
+   "klg": 2.5,
+   "mcp": 2.0,
+   "romantica": 1.0,
+   "top_notch": 2.5
+  },
+  "screen": {
+   "aon": 1.0,
+   "asc_group": 2.0,
+   "atm": 4.0,
+   "bartercard": 3.0,
+   "cch": 0.5,
+   "ellgren": 2.0,
+   "fairway": 1.5,
+   "klg": 4.0,
+   "mcp": 2.0,
+   "mna_cladding": 0.5,
+   "mna_support_service": 1.0,
+   "romantica": 3.5,
+   "top_notch": 3.5
+  }
+ },
+ "H": {
+  "amberFlags": [],
+  "classNamesHash": "004867c3793a",
+  "detectorSha": "de1ba82c71c52765",
+  "graphics": [],
+  "manifest": {
+   "brandVote": false,
+   "detectorConf": 0.2,
+   "sampleFps": 2.0,
+   "segmentGapSeconds": 1.0,
+   "structureEnabled": true,
+   "teamFilterEnabled": true,
+   "teamKeepUnassigned": false,
+   "teamKeepUnknown": false,
+   "visibilityFloor": 0.02
+  },
+  "redFlags": [],
+  "reported": {
+   "aon": 1.0,
+   "asc_group": 11.0,
+   "klg": 14.0,
+   "mcp": 5.5,
+   "top_notch": 5.0
+  },
+  "screen": {
+   "aon": 14.5,
+   "asc_group": 13.5,
+   "ellgren": 6.0,
+   "em_workwear": 4.0,
+   "klg": 19.5,
+   "mcp": 15.0,
+   "paints_lacquers": 13.5,
+   "romantica": 7.0,
+   "top_notch": 6.5
+  }
+ }
+}

@@ -725,6 +725,15 @@ export default function DashboardPage() {
                           &nbsp;dropped ({(result.teamFilter.dropRate * 100).toFixed(1)}% not attributed to the target team)
                         </div>
                       )}
+                      {(result.health ?? []).filter(f => f.level !== 'info' && f.code !== 'team_filter_failed').map(f => (
+                        <div key={f.code} style={{
+                          marginTop: 10, padding: '6px 11px', borderRadius: 8, fontSize: 11.5,
+                          border: `1px solid ${f.level === 'red' ? 'var(--c-ink)' : 'var(--c-wire)'}`,
+                          color: f.level === 'red' ? 'var(--c-ink)' : 'var(--c-dim)',
+                        }}>
+                          {f.level === 'red' ? 'Check before use: ' : 'Note: '}{f.message}
+                        </div>
+                      ))}
                       {result.teamFilter && !result.teamFilter.enabled && (
                         <div style={{
                           display: 'inline-flex', alignItems: 'center', gap: 7,

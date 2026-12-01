@@ -90,9 +90,10 @@ Quy ước git:
 ## 5. Test và chất lượng
 
 - Env: `conda run -n bradford_bulls_rfdetr …` (Mac). Không dùng Python hệ thống cho backend.
-- Trước mỗi commit: `cd backend && conda run -n bradford_bulls_rfdetr python -m pytest -q` phải pass. Ngày 2026-11-28: 123 test.
+- Trước mỗi commit: `cd backend && conda run -n bradford_bulls_rfdetr python -m pytest -q` phải pass. Ngày 2026-11-29: 126 test.
+- Đổi pipeline (detector, team filter, exposure…) thì chạy thêm `pytest -m golden` (model thật trên clip G, H, ~80 s; design/09 §8.2). Cố ý đổi số thì `UPDATE_GOLDEN=1` và ghi lý do vào commit.
 - Sửa bug thì viết test tái hiện trước. Module mới phải có unit test.
-- Test không được phụ thuộc data root, GPU hay mạng. Dùng `tmp_path`, `monkeypatch`, mảng tổng hợp nhỏ. Test cần weights thật thì đánh dấu `@pytest.mark.slow` và đăng ký marker trong `backend/pyproject.toml`.
+- Test không được phụ thuộc data root, GPU hay mạng. Dùng `tmp_path`, `monkeypatch`, mảng tổng hợp nhỏ. Test cần weights hoặc video thật thì gắn marker đã đăng ký trong `backend/pyproject.toml` (hiện có `golden`, mặc định bị loại) và tự skip khi thiếu file.
 - Lint: `ruff check backend training`. Mở rộng `select` trong `ruff.toml` thì sửa toàn bộ code trong cùng commit.
 
 ## 6. Tài liệu và số liệu

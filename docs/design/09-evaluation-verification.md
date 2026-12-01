@@ -8,6 +8,13 @@
 >   - Mỗi báo cáo kèm một **audit hai phía**: 300 detection lấy theo PPS để đo precision, 60 frame mù để đo recall. Con số trong báo cáo được hiệu chỉnh bằng **prediction-powered inference (PPI)** để in kèm khoảng tin cậy 95%.
 > - **Lợi ích.** Câu nói "hệ thống chính xác" được thay bằng một câu có thể bác bỏ, ví dụ "exposure KLG = 412 s [95% CI 371–455], sai lệch so với người ≤10%". Câu đó trả lời trực tiếp mối lo "club không tin công thức". Golden clips bắt được các lỗi im lặng đã từng xảy ra: ultralytics 8.4 không detect gì, RF-DETR auto-pick sai checkpoint, ngưỡng visibility loại 94% detection trên full match.
 > - **Chi phí.** Khoảng 25–30 giờ gán nhãn trong 3 tháng và khoảng 6 giờ MPS cho mỗi lần chạy full benchmark (chỉ chạy 3 lần). Golden clips mất khoảng 3 phút mỗi lần đổi code. Không cần cài gói nặng: Label Studio, DVC, FiftyOne đều pip được trên Mac.
+>
+> **Trạng thái 2026-11-29.** Phần không cần nhãn đã làm (§8):
+> - **Golden clips** (clip G, H): model RF-DETR thật + pipeline đầy đủ so với snapshot, `pytest -m golden`, khoảng 80 s. Bắt được checkpoint / class map / tham số / số giây bị đổi; lỗi của ultralytics chỉ bắt gián tiếp qua model người của team filter.
+> - **Thẻ sức khoẻ** mỗi analysis (`health`): cờ đỏ/vàng cho các lỗi im lặng từng gặp.
+> - **Manifest** mỗi lần chạy (`runManifest`).
+>
+> Đánh giá so với người (LL-Bench T2, audit, CI) vẫn cần 25–30 giờ nhãn; xem [09b](09b-evaluation-backlog.md).
 
 ---
 
@@ -493,3 +500,67 @@ MODEL_CARD.md, DATASHEET.md   # sinh một phần từ results/
   - `scratchpad/eval09/fps_sampling.py` (2 fps so với 10 fps: +2.0% tổng, độ trải pha trung vị 18.7%)
   - bảng CP/sample-size ở §3.2
   - `backend/tests` 43 pass; `tests/` root lỗi collection
+
+---
+
+## 8. Đã làm (2026-11-29)
+
+Nhánh `feat/temporal-timeline`.
+
+### 8.1 Trạng thái từng điểm yếu
+
+| # | Trạng thái | Ở đâu |
+|---|---|---|
+| W1 Không có metric end-to-end so với người | Chưa làm (cần nhãn T2) | 09b E1 |
+| W2, W3 Test detection nhỏ, bị dùng lặp | Chưa làm | 09b E1, E3 |
+| W4 Nhãn có model hỗ trợ | Chưa làm | 09b E1 |
+| W5 Leakage | Chưa làm (cần dataset gốc ở máy Windows) | 02b L9 |
+| W6 Team-filter eval vòng tròn | **Một phần:** doc 04 kiểm bằng mắt cả hai chiều; kết quả có `teamFilter.byState` | 04b T2 |
+| W7 Kiểm tra không mù | Chưa làm | 09b E8 |
+| W8 Không có khoảng tin cậy | **Một phần:** thẻ sức khoẻ cảnh báo khi số không nên tin nguyên trạng. CI cần audit có nhãn | 09b E2, 07b X3 |
+| W9 Lỗi im lặng | **Phần lớn xong:** golden clips, thẻ sức khoẻ, provenance detector (doc 02), lỗi team filter được báo (doc 04) | 09b E6 |
+| W10 Sai số do 2 fps | Đã đo (doc 01, 03); phép kiểm bất biến fps không cần nhãn có trong `notebooks/01_ingest_sampling.ipynb` | — |
+| W11 Drift | **Một phần:** thẻ sức khoẻ bắt các dạng drift hay gặp (team filter bỏ phần lớn, quyết định dựa vào chính sách, floor bỏ phần lớn). Drift trên embedding (MMD/KS) chưa làm | 09b E5 |
+| W12 Model card, manifest | **Một phần:** `runManifest` và `detector` trong mỗi kết quả. Model card, datasheet chưa có; dataset ở máy Windows | 09b E4 |
+| W13 Định nghĩa "accuracy" | Chưa làm | 09b E9 |
+
+### 8.2 Golden clips (W9)
+
+- `backend/tests/test_golden.py`, marker `golden` (đăng ký trong `pyproject.toml`, mặc định loại khỏi `pytest`).
+- **Chạy:** model RF-DETR thật, team filter, structure pass và exposure production trên clip G (St Helens, có scorebug Top Notch) và H (Doncaster). Không chạy pose, preview hay video phụ.
+- **Cố định trong fixture:** chính sách team filter (`team_keep_unknown` / `team_keep_unassigned` = false, chính sách production hiện tại), tắt ghi refs debug vào data root. Vì vậy kết quả không phụ thuộc `backend/.env` của từng máy.
+- **So với `tests/golden/snapshots.json`:**
+  - manifest (tham số chính) phải trùng; đổi tham số thì báo "settings changed" thay vì "seconds moved";
+  - hash class map và SHA của checkpoint;
+  - không có cờ đỏ; tập cờ vàng trùng (G hiện có `team_decided_by_policy`);
+  - cùng tập brand cho giây báo cáo và Screen seconds; từng brand trong khoảng max(1 s, 15 %); tổng trong 10 %;
+  - tập brand bị tag đồ hoạ (G phải có Top Notch).
+- **Kiểm** [ĐO-DA]: tạo snapshot, chạy lại một lần → pass, 2 clip khoảng 80 s trên MPS. Số của G khớp các lần đo trước (giây báo cáo 13,0 s).
+- **Khi nào chạy:** `pytest -m golden` trước khi merge thay đổi pipeline; `UPDATE_GOLDEN=1` khi cố ý đổi số (ghi lý do vào commit).
+- **Giới hạn:** chỉ 2 clip home kit; không có detection "sentinel" từng ca; snapshot là số của máy, không phải nhãn người. Nó bắt **thay đổi**, không chứng minh **đúng**.
+
+### 8.3 Thẻ sức khoẻ và manifest (W8, W9, W11, W12)
+
+- `app/pipeline/health.py`; kết quả có `health = [{code, level, message}]` và `runManifest`.
+- **Cờ** (ngưỡng là field `health_*` trong `Settings`):
+
+| Code | Mức | Khi nào |
+|---|---|---|
+| `no_detections` | đỏ | không có logo nào được giữ trong cả video (model không detect gì, như lỗi ultralytics 8.4 từng gặp; team filter bỏ hết). Checkpoint **sai nhưng vẫn detect** không bị cờ này bắt; golden test bắt qua SHA (09b E10) |
+| `team_filter_failed` | đỏ | team filter được bật nhưng hỏng |
+| `team_filter_drops_most` | vàng | team filter bỏ ≥ 60 % detection **vì xếp là đội kia** (`other`); phần bỏ theo chính sách nằm ở cờ dưới |
+| `team_decided_by_policy` | vàng | ≥ 50 % quyết định của team filter dựa vào chính sách (unknown + unassigned) |
+| `floor_drops_most` | vàng | giây báo cáo < 30 % Screen seconds |
+| `structure_error` | vàng | shot cut / mask đồ hoạ không xong |
+| `detector_unverified` | vàng | thiếu hash checkpoint |
+| `no_audience` | info | khán giả 0 nên EMV = 0 |
+
+- `runManifest`: các **tham số chính** làm đổi số: phiên bản code (`git describe`, hoặc `Settings.code_version` cho bản deploy không có `.git`), fps lấy mẫu, floor, gap segment, ngưỡng detector, vote brand, structure, chính sách team filter. Chưa gồm `shot_threshold`, deinterlace, các ngưỡng vote của team filter, model người, variant/resolution RF-DETR (phần sau đã có trong `detector`).
+- Dashboard hiện cờ đỏ và vàng trên trang trận ("Check before use: …", "Note: …"); riêng team filter hỏng đã có badge riêng nên không lặp.
+- **Vì sao tổng quát:** mọi cờ tính từ chính kết quả, không cần nhãn, nên chạy được trên mọi trận mới. Ba trong số đó tương ứng đúng các lỗi im lặng đã gặp (W9).
+- **Test:** `tests/test_health.py`; `test_api` kiểm cờ `no_detections` trên video không có logo và có `runManifest`.
+- **Giới hạn:** ngưỡng 60 / 50 / 30 % là lựa chọn ban đầu, chưa hiệu chỉnh. Với chính sách team filter hiện tại, nhiều trận sẽ bật cờ vàng `team_decided_by_policy` / `floor_drops_most`, và đó là đúng thực trạng doc 04 và doc 06 đo được.
+
+### 8.4 Chưa làm
+
+Danh sách, lý do và điều kiện xong: [09b-evaluation-backlog.md](09b-evaluation-backlog.md).

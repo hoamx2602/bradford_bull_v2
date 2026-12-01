@@ -111,6 +111,9 @@ export interface AnalysisResult {
   // from kit exposure, never priced.
   broadcastGraphics?: BroadcastGraphicBrand[]
   screenSummary?: ScreenSecondsSummary
+  // design/09 §8: label-free warnings about this analysis, and the settings that produced it
+  health?: { code: string; level: 'red' | 'amber' | 'info'; message: string }[]
+  runManifest?: Record<string, string | number | boolean>
   // Which detector produced this analysis (weights, threshold, class map).
   detector?: {
     backend: string

@@ -405,6 +405,10 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
         elif settings.team_filter_enabled:  # asked for but failed: say so in the report
             result["teamFilter"] = {"enabled": False, "kept": len(all_dets), "dropped": 0,
                                     "dropRate": 0.0, "error": team_error}
+        from app.pipeline import health  # design/09: label-free health card + run manifest
+
+        result["runManifest"] = health.run_manifest(settings)
+        result["health"] = health.health_flags(result, settings)
 
         with session_scope() as s:
             AnalysisRepository(s).create(

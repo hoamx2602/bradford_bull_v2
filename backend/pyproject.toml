@@ -52,4 +52,7 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# golden: real weights + verification clips (design/09 §4.7); run with `pytest -m golden`
+markers = ["golden: real model on the golden clips (needs weights and clips)"]
+addopts = "-m 'not golden'"
 filterwarnings = ["ignore::DeprecationWarning"]
