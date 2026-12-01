@@ -35,6 +35,8 @@ Quy ước bằng chứng (giống doc 01–09):
 - **[NGOÀI]**: số công bố bởi bài báo hoặc tài liệu bên ngoài. 9 bài nhóm P1 (`bradford_bulls_research/literatures/pdfs/generic-model/P1_*`) đã được đọc toàn văn ngày 2026-11-25. Các bài P2/P3 mới đọc abstract.
 - **[SL]**: suy luận, chưa đo.
 
+>
+> **Trạng thái 2026-11-29:** thiết kế, chưa triển khai. Tiền đề và những gì đợt review doc 01–09 đã chuẩn bị sẵn: xem đầu [doc 11](11-plan-generic-platform.md).
 ---
 
 ## 1. Đầu vào & đầu ra của nền tảng

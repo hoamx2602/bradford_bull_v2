@@ -2,6 +2,25 @@
 
 > Thiết kế và lý do nằm ở [doc 10](10-generic-cold-start-platform.md). File này chỉ trả lời: **làm gì, theo thứ tự nào, khi nào thì biết là xong, và cần gì từ bạn.**
 >
+> **Trạng thái 2026-11-29: chưa bắt đầu** (`backend/app/generic/` chưa có). Các tiền đề ở §1 sau đợt review doc 01–09:
+> - **T1** (đồng bộ dataset + video full-match từ máy Windows): **chưa**. Đây cũng là chặn của 02b L9, 04b T10, 09b E1/E3.
+> - **T2** (P0 của 00-index §3):
+>   - **EMV /30: xong** (code đã đúng, doc 08 §8);
+>   - **bỏ floor 0,02: chưa**, người dùng chọn thêm Screen seconds và chờ nhãn người (07b X1);
+>   - **default-keep team filter: chưa**, người dùng chờ đo trận áo khách (04b T10 → T1a).
+>   Các so sánh trước/sau của nền tảng mới phải ghi rõ đang chạy chính sách nào (`result.runManifest`).
+> - **T3** (script đo cũ của review `s02/`): không tìm thấy trong repo hay scratchpad hiện tại; E0 cần dựng lại crop từ dump 30 fps của doc 01 (`bradford_bulls_data/results/doc01_ingest_2026-11-27/dets/`).
+> - **Đã có sẵn cho nền tảng mới:**
+>   - provenance detector và manifest mỗi lần chạy (doc 02, 09);
+>   - golden clips Bradford làm cổng "không regression specialist" ở §0 (`pytest -m golden`);
+>   - thẻ sức khoẻ mỗi analysis;
+>   - location tính theo brand, đúng tinh thần bảng brand→slot của §3a / doc 05 K1;
+>   - lỗi team filter luôn được báo.
+> - **Có thể bắt đầu mà không cần GPU / dữ liệu Windows:**
+>   - Phase 3a (registry + validator);
+>   - bảng brand→slot từ quy định kit (05b K1).
+>   Cả hai cần Club Pack / quy định kit từ club.
+
 > **Giả định:**
 > - 1 người làm chính.
 > - Mac MPS cho inference, Colab/cloud GPU cho train.
