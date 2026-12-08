@@ -370,6 +370,33 @@ class Settings(BaseSettings):
     # samples, so segments don't change with SAMPLE_FPS). Runs also break at cuts.
     segment_gap_seconds: float = 1.0
 
+    # ── Brand analytics (design/12) ───────────────────────────────────────
+    # Bucket width of the per-brand "exposure over time" series, and the grid of
+    # the on-screen position heatmap (columns x rows of the frame).
+    analytics_bucket_seconds: float = Field(default=60.0, gt=0)
+    analytics_heatmap_cols: int = Field(default=6, ge=1)
+    analytics_heatmap_rows: int = Field(default=4, ge=1)
+
+    # ── Scene clips (design/12) ───────────────────────────────────────────
+    # A logo is "clearly visible" in a sample when the short side of its box is
+    # at least this share of the frame height (percent; 2 % = 22 px at 1080p,
+    # ~15 arcmin on a TV seen from 2.5 m, about where text becomes readable [SL]).
+    # Height, not area: a long logo with small letters has a large area but is
+    # unreadable. A shot anchors a scene when one brand is clearly visible for at least
+    # `scene_min_logo_seconds` in it. Scenes are whole shots joined into
+    # [scene_min_seconds, scene_max_seconds]; a brand reel takes that brand's
+    # best scenes up to `scene_reel_max_seconds`.
+    scene_min_logo_height_pct: float = Field(default=2.0, ge=0)
+    scene_min_logo_seconds: float = Field(default=1.0, ge=0)
+    scene_min_seconds: float = Field(default=6.0, gt=0)
+    scene_max_seconds: float = Field(default=20.0, gt=0)
+    scene_reel_max_seconds: float = Field(default=60.0, gt=0)
+    # Shot type from the tallest person box (share of frame height), median over
+    # the shot's samples: >= close-up -> "close-up", >= medium -> "medium",
+    # else "wide". No person data -> type unknown.
+    shot_closeup_person_height: float = Field(default=0.45, gt=0, le=1)
+    shot_medium_person_height: float = Field(default=0.2, gt=0, le=1)
+
     def resolved_model_path(self) -> str:
         return resolve_repo_path(self.model_path) or _default_logo_model()
 

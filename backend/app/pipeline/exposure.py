@@ -84,6 +84,15 @@ def _runs(frames: list[tuple[float, float, list[Detection]]], gap_s: float,
     return runs
 
 
+def presence_runs(dets: list[Detection], sample_fps: float, gap_s: float,
+                  cuts: Sequence[float] = ()) -> list[tuple[float, float, float]]:
+    """One brand's runs as (start, end, presence seconds), with the same rules as
+    the exposure segments (absences <= gap_s bridged, broken at cuts) but no floor."""
+    frames = _brand_frames(dets, 1.0 / max(0.1, sample_fps))
+    return [(r[0][0], r[-1][0] + r[-1][1], sum(dt for _, dt, _ in r))
+            for r in _runs(frames, gap_s, sorted(cuts))]
+
+
 def _segment(run: list[tuple[float, float, list[Detection]]]) -> dict:
     dets = [d for _, _, ds in run for d in ds]
     presence = sum(dt for _, dt, _ in run)

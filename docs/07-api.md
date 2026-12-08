@@ -62,7 +62,17 @@ Các khóa chính của AnalysisResult:
                  "byState":{"target":{"kept":150,"dropped":0},"unknown":{"kept":0,"dropped":20},"other":{"kept":0,"dropped":3}}},
   "detectionTimeline": [{"name","class","color","intervals":[{"start","end"}]}],
   "previewAvailable": true, "bodysegAvailable": true,
-  "bodysegGroups": {"Head": 4.2, "Torso": 38.1}
+  "bodysegGroups": {"Head": 4.2, "Torso": 38.1},
+  // design/12, analyses từ 2026-12-08:
+  "structure": {"cuts": 6, "cutTimes": [1.167, 5.7, 7.2], "...": "..."},
+  "brandAnalytics": {"durationSeconds", "anyLogoSeconds", "bucketSeconds", "heatmapGrid": {"cols","rows"},
+                     "brands": [{"class","name","detections","screenSeconds","sovPct","coveragePresentPct",
+                                 "coverageOverallPct","coverageMaxPct","cleanSeconds","avgOtherBrands",
+                                 "appearances","longestSeconds","firstSeenSeconds","overTime","heatmap"}]},
+  "scenes": {"shots", "anchorShots", "shotSecondsByType",
+             "scenes": [{"id","start","end","duration","shots","shotTypes","legibleSeconds","topBrand",
+                         "brands":[{"class","name","legibleSeconds","screenSeconds"}]}],
+             "reels": [{"class","name","sceneIds","seconds","legibleSeconds"}]}
 }
 ```
 
@@ -72,6 +82,9 @@ Các khóa chính của AnalysisResult:
 |---|---|
 | `GET /api/analyses/{id}/video` | MP4 preview có box detection + **audio gốc** |
 | `GET /api/analyses/{id}/bodyseg-video` | MP4 overlay body-part + audio |
+| `GET /api/analyses/{id}/scenes/{sceneId}/clip[?download=true]` | MP4 một cảnh (cắt từ video upload lần đầu gọi, cache ở `clips/<id>/`); xem design/12 |
+| `GET /api/analyses/{id}/scenes/{sceneId}/thumb` | JPEG giữa cảnh |
+| `GET /api/analyses/{id}/reels/{brand}[?download=true]` | MP4 reel của một brand: các cảnh trong `scenes.reels`, nối không encode lại |
 | `GET /api/analyses/{id}/export.csv` | CSV per-brand metrics; cột `emv_usd` giữ tên cũ, giá trị theo cột `currency`; thêm `screen_seconds` |
 
 ## Health

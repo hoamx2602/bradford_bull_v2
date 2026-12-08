@@ -16,7 +16,8 @@ from app.db.base import session_scope
 from app.db.repository import AnalysisRepository, JobRepository
 from app.config import get_settings
 from app.pipeline import (
-    aggregate, exposure, frames, ingest, pricing, sharpness, timeline, visibility,
+    aggregate, brand_metrics, exposure, frames, ingest, pricing, scenes, sharpness, timeline,
+    visibility,
 )
 from app.pipeline.bodyzones import BodyZoneAccumulator
 from app.pipeline.structure import finish_structure, tag_preview_graphics
@@ -135,6 +136,9 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
                 log.warning("team filter disabled: %s", team_error)
 
         all_dets = []
+        # Tallest person box per sample, as a share of frame height (shot type,
+        # design/12). Only filled when the team filter or pose runs.
+        person_h: dict[float, float] = {}
         n = 0
         sampler = frames.FrameSampler(video_path, settings.sample_fps,
                                       deinterlace=settings.deinterlace and meta.interlaced,
@@ -156,6 +160,7 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
             sharpness.annotate(dets, frame)
             if team_tracker is not None:
                 tracked = team_tracker.process(frame, cut=cut)
+                person_h[t] = _tallest(tracked, frame)
                 team_tracker.annotate(dets, tracked)
                 kept = [d for d in dets if d.on_target_team]
                 dropped_dets.extend(d for d in dets if not d.on_target_team)
@@ -164,6 +169,8 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
                 shared = (team_tracker.pose_result(frame, poser.imgsz, poser.conf)
                           if team_tracker is not None else None)
                 persons = poser.infer(frame, result=shared)  # no second pose pass
+                if team_tracker is None:
+                    person_h[t] = _tallest(persons, frame)
                 body.add_frame(dets, persons)
             all_dets.extend(dets)
 
@@ -211,6 +218,10 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
                 "clarity": round(d.f_clarity, 4),
                 "obb": round(d.f_obb, 4),
                 "durSec": round(d.dt, 3),
+                # Box geometry as shares of the frame (design/12): centre and area.
+                "cx": round(d.cx / max(1, d.frame_w), 4),
+                "cy": round(d.cy / max(1, d.frame_h), 4),
+                "area": round(d.area / max(1.0, d.frame_w * d.frame_h), 6),
                 "sharp": None if d.f_sharp is None else round(d.f_sharp, 1),
             }
             for d in live_dets
@@ -393,7 +404,13 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
             "longHoldSecondsNotCredited": round(sum(x for _, x in long_holds), 2),
         }
         if structure_summary is not None:
-            result["structure"] = {**structure_summary, "graphicDetections": n_graphic}
+            result["structure"] = {**structure_summary, "graphicDetections": n_graphic,
+                                   "cutTimes": [round(c, 3) for c in cuts]}
+        # Design/12: ExposureEngine-style brand metrics and scene clips.
+        result["brandAnalytics"] = brand_metrics.brand_analytics(
+            live_dets, duration, settings.sample_fps, cuts=cuts)
+        result["scenes"] = scenes.build_scenes(
+            live_dets, duration, cuts, person_h, settings.sample_fps)
         result["broadcastGraphics"] = exposure.graphics_summary(graphic_dets)
         result["screenSummary"] = exposure.screen_summary(live_dets, settings.sample_fps)
         result["detector"] = detector.provenance()
@@ -424,6 +441,14 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
             structure.stop()
         with session_scope() as s:
             JobRepository(s).mark_error(job_id, str(exc))
+
+
+def _tallest(persons, frame) -> float:
+    """Height of the tallest person box as a share of the frame height."""
+    h = frame.shape[0] if getattr(frame, "shape", None) is not None else 0
+    if not h or not persons:
+        return 0.0
+    return round(max(p.xyxy[3] - p.xyxy[1] for p in persons) / h, 4)
 
 
 def _write_progress(job_id: str, pct: int, stage: str, detail: str) -> None:

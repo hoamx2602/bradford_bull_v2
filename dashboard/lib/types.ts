@@ -106,7 +106,11 @@ export interface AnalysisResult {
     passSeconds: number
     error: string | null
     graphicDetections: number
+    cutTimes?: number[]                  // shot cut times, seconds (from 2026-12-08)
   }
+  // design/12: per-brand screen metrics and scene clips (analyses from 2026-12-08 on).
+  brandAnalytics?: BrandAnalytics
+  scenes?: SceneSummary
   // Logos on static broadcast graphics (scorebug, watermark): reported apart
   // from kit exposure, never priced.
   broadcastGraphics?: BroadcastGraphicBrand[]
@@ -126,6 +130,71 @@ export interface AnalysisResult {
     brandVote?: boolean  // absent on analyses before 2026-11-28 = vote was on
     imgsz?: number
   }
+}
+
+export interface BrandAnalyticsBrand {
+  class: string
+  name: string
+  detections: number
+  screenSeconds: number
+  sovPct: number
+  coveragePresentPct: number           // mean share of frame while on screen
+  coverageOverallPct: number           // mean share of frame over the whole video
+  coverageMaxPct: number
+  cleanSeconds: number                 // only brand on screen
+  avgOtherBrands: number               // clutter
+  appearances: number
+  longestSeconds: number
+  firstSeenSeconds: number | null
+  overTime: number[]                   // screen seconds per bucketSeconds
+  heatmap: number[][]                  // rows x cols, share of screen seconds
+}
+
+export interface BrandAnalytics {
+  definition: string
+  durationSeconds: number
+  anyLogoSeconds: number
+  bucketSeconds: number
+  heatmapGrid: { cols: number; rows: number }
+  brands: BrandAnalyticsBrand[]
+}
+
+export type ShotType = 'wide' | 'medium' | 'close-up' | 'unknown'
+
+export interface SceneBrand {
+  class: string
+  name: string
+  legibleSeconds: number               // clearly visible (box above the area threshold)
+  screenSeconds: number
+}
+
+export interface Scene {
+  id: string
+  start: number
+  end: number
+  duration: number
+  shots: number
+  shotTypes: ShotType[]
+  legibleSeconds: number
+  topBrand: string | null
+  brands: SceneBrand[]
+}
+
+export interface BrandReel {
+  class: string
+  name: string
+  sceneIds: string[]
+  seconds: number
+  legibleSeconds: number
+}
+
+export interface SceneSummary {
+  definition: string
+  shots: number
+  anchorShots: number
+  shotSecondsByType: Record<string, number>
+  scenes: Scene[]
+  reels: BrandReel[]
 }
 
 export interface BroadcastGraphicBrand {

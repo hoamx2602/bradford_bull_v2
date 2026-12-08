@@ -36,6 +36,11 @@ def _ffmpeg_exe() -> str | None:
         return None
 
 
+def ffmpeg_exe() -> str | None:
+    """The ffmpeg binary (PATH, then imageio-ffmpeg), or None."""
+    return _ffmpeg_exe()
+
+
 def _probe(src: Path, ffmpeg: str) -> str:
     """Return ffmpeg's stream-info text (on stderr) for `src`, or '' on error."""
     try:
