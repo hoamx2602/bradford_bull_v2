@@ -24,6 +24,7 @@ cv2 imported lazily).
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +34,16 @@ from PIL import Image, ImageDraw
 from app.generic import gallery as G
 from app.generic.registry.loader import Entry
 from app.generic.registry.validator import image_problem
+
+log = logging.getLogger(__name__)
+
+# Keep the cylinder's visible arc inside (-pi/2, pi/2): the axis offset is up to
+# half the half-arc, so the arc edge reaches 1.5 x theta.
+_MAX_THETA = (np.pi / 2 - 0.05) / 1.5
+# Soft floor (0-255 luminance) of the fabric's relative-lighting gain: on fabric
+# at luminance ~13 a 3-level JPEG wobble would otherwise swing the print +-25 %.
+_LUM_FLOOR = 20.0
+_REF_TILT = 0.5          # sin(30 deg): tilt at which folds shade by the full FOLD_SHADE
 
 
 @dataclass(frozen=True)
@@ -54,17 +65,21 @@ class KitSample:
 
 def fabric_patches(kit_image: Path, n: int, rng: np.random.Generator, size_frac: float = 0.09,
                    max_edge: float = 0.01, work_px: int = 1200, min_found: int = 4,
-                   colour_tol: float = 40.0, min_plain: float = 0.99) -> tuple[list[Image.Image], str]:
+                   colour_tol: float = 40.0, min_plain: float = 0.99,
+                   swallowed: float = 0.85) -> tuple[list[Image.Image], str]:
     """Up to `n` plain-fabric windows of a kit picture: square, `size_frac` of
     the picture's long side, entirely off the backdrop, with at most `max_edge`
     of their pixels on an edge and `min_plain` within `colour_tol` of their
     median colour (no printed logo, number, stripe, trim or seam).
 
-    Returns (patches, source). source "kit" when they lie on the kit; "picture"
-    when fewer than `min_found` do and plain windows anywhere in the picture are
-    used instead. That happens when the kit has the backdrop's colour (a black
-    kit on a near-black product sheet: no colour separates them), and then a
-    plain window looks like that kit's fabric anyway."""
+    Returns (patches, source):
+    - "kit": windows on the kit;
+    - "backdrop-coloured kit": the backdrop mask covers at least `swallowed` of
+      the picture, i.e. the kit has the backdrop's colour (a black kit on a
+      near-black product sheet) and no colour separates them. Plain windows of
+      that shared colour are used; they look like the kit's fabric;
+    - "none": fewer than `min_found` windows otherwise (a busy or striped kit).
+      Nothing is returned rather than backdrop passed off as fabric."""
     import cv2
 
     with Image.open(kit_image) as im:
@@ -72,7 +87,7 @@ def fabric_patches(kit_image: Path, n: int, rng: np.random.Generator, size_frac:
     f = work_px / max(full.size)
     small = full.resize((round(full.width * f), round(full.height * f)), Image.Resampling.BOX)
     a = np.asarray(small, dtype=np.float32)
-    fg = ~G._sheet_background(a)
+    fg = ~G.sheet_background(a)
     gray = cv2.cvtColor(a.astype(np.uint8), cv2.COLOR_RGB2GRAY)
     edges = cv2.Canny(gray, 30, 90) > 0
     k = max(8, round(size_frac * work_px))
@@ -96,7 +111,12 @@ def fabric_patches(kit_image: Path, n: int, rng: np.random.Generator, size_frac:
     ok = plain & (box_sum(ifg) == k * k)
     source = "kit"
     if ok.sum() < min_found:
-        ok, source = plain, "picture"
+        if (~fg).mean() >= swallowed:
+            ok, source = plain & (box_sum(ifg) == 0), "backdrop-coloured kit"
+        else:
+            log.warning("%s: %d plain kit windows (< %d); no fabric taken from it",
+                        kit_image.name, int(ok.sum()), min_found)
+            return [], "none"
     ys, xs = ys[ok], xs[ok]
     if not len(ys):
         return [], source
@@ -112,13 +132,14 @@ def surface(h: int, w: int, rng: np.random.Generator, bend_max: float,
             fold_amp_px: float, fold_len_px: float, fold_shade: float,
             n_folds: int = 3) -> Surface:
     """Cloth over an h x w patch: a cylinder whose visible arc is up to
-    2 x `bend_max` radians (axis offset at random), plus `n_folds` sinusoidal
-    folds of amplitude up to `fold_amp_px` and wavelength around
-    `fold_len_px`. Folds move the print along their height field and shade it
-    by its slope towards a random light direction; the steepest slope gives
-    +-`fold_shade`."""
+    2 x `bend_max` radians (axis offset at random; the arc stays inside +-pi/2),
+    plus `n_folds` sinusoidal folds of amplitude up to `fold_amp_px` and
+    wavelength around `fold_len_px`. Folds move the print along their height
+    field and shade it by their tilt towards a random light direction:
+    +-`fold_shade` where the cloth tilts 30 degrees or more, proportionally
+    less for gentler folds, none without folds."""
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    theta = float(rng.uniform(0.0, bend_max))
+    theta = float(rng.uniform(0.0, min(bend_max, _MAX_THETA)))
     if theta < 1e-3:
         flat_x, flat_width = xx, float(w)
     else:
@@ -143,8 +164,8 @@ def surface(h: int, w: int, rng: np.random.Generator, bend_max: float,
         gy += d * np.sin(alpha)
     beta = float(rng.uniform(0, 2 * np.pi))
     slope = gx * np.cos(beta) + gy * np.sin(beta)
-    peak = float(np.abs(slope).max())
-    shade = 1.0 + fold_shade * slope / peak if peak > 1e-6 else np.ones_like(z)
+    tilt = slope / np.sqrt(1.0 + slope ** 2)                  # sine of the surface tilt
+    shade = 1.0 + fold_shade * np.clip(tilt / _REF_TILT, -1.0, 1.0)
     return Surface(flat_x, (yy + z).astype(np.float32), shade.astype(np.float32), flat_width)
 
 
@@ -174,9 +195,11 @@ def paste(logo: Image.Image, patch: Image.Image, rng: np.random.Generator, *, be
     visibly on this fabric."""
     import cv2
 
+    up = 1.0
     if min(patch.size) < min_patch_px:                      # print at a resolution above the
-        f = min_patch_px / min(patch.size)                    # largest view, not below it
-        patch = patch.resize((round(patch.width * f), round(patch.height * f)), Image.Resampling.BICUBIC)
+        up = min_patch_px / min(patch.size)                   # largest view, not below it
+        patch = patch.resize((round(patch.width * up), round(patch.height * up)),
+                             Image.Resampling.BICUBIC)
     pa = np.asarray(patch.convert("RGB"), dtype=np.float32)
     h, w = pa.shape[:2]
     bg = tuple(int(v) for v in np.median(pa.reshape(-1, 3), axis=0))
@@ -201,9 +224,11 @@ def paste(logo: Image.Image, patch: Image.Image, rng: np.random.Generator, *, be
                     borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
     alpha = src[..., 3:4] / 255.0
     rgb = np.where(alpha > 1e-3, src[..., :3] / np.maximum(alpha, 1e-3), 0.0)
-    # the print takes on the fabric's lighting and texture: relative luminance
-    lum = cv2.GaussianBlur(pa @ np.array([0.299, 0.587, 0.114], np.float32), (0, 0), 1.0)
-    fabric = np.clip(lum / max(1.0, float(np.median(lum))), 0.3, 1.6)[..., None]
+    # the print takes on the fabric's lighting and texture: relative luminance,
+    # smoothed at the source picture's pixel scale (not the upsampled one) and
+    # with a soft floor so JPEG noise on near-black fabric is not amplified
+    lum = cv2.GaussianBlur(pa @ np.array([0.299, 0.587, 0.114], np.float32), (0, 0), up)
+    fabric = np.clip((lum + _LUM_FLOOR) / (float(np.median(lum)) + _LUM_FLOOR), 0.3, 1.6)[..., None]
     shade = s.shade[..., None]
     out = pa * shade * (1 - alpha) + rgb * fabric * shade * alpha
     mask = alpha[..., 0] > 0.5
@@ -245,7 +270,8 @@ def views(logo: Image.Image, fabrics: list[list[Image.Image]], sizes_px: list[in
                             fold_amp=settings.generic_synth_fold_amp,
                             fold_shade=settings.generic_synth_fold_shade,
                             print_visible=settings.generic_synth_print_visible,
-                            max_solidity=settings.generic_gallery_mono_max_solidity)
+                            max_solidity=settings.generic_gallery_mono_max_solidity,
+                            width_frac=tuple(settings.generic_synth_logo_width))
                 if smp is not None:
                     out.append(crop_view(smp, size, rng, settings.generic_crop_pad,
                                          settings.generic_gallery_motion, settings.generic_gallery_cast))
@@ -254,8 +280,7 @@ def views(logo: Image.Image, fabrics: list[list[Image.Image]], sizes_px: list[in
 
 
 def club_kit_views(entry: Entry, brands: list[str], settings, kits: list[str] | None = None,
-                   seed: int = 0, n_patches: int = 24
-                   ) -> tuple[dict[str, list[Image.Image]], dict[str, str]]:
+                   seed: int = 0) -> tuple[dict[str, list[Image.Image]], dict[str, str]]:
     """Kit-pasted views of `brands` of one club pack version on the fabric of
     `kits` (all kits when None; a match's Fixture Pack says which one is worn):
     brand -> views, and per kit picture where its fabric came from."""
@@ -267,7 +292,8 @@ def club_kit_views(entry: Entry, brands: list[str], settings, kits: list[str] | 
         if kits is not None and name not in kits:
             continue
         for img in kit.images:
-            got, src = fabric_patches(base / img.file, n_patches, rng)
+            got, src = fabric_patches(base / img.file, settings.generic_synth_patches_per_picture, rng,
+                                      colour_tol=settings.generic_synth_fabric_colour_tol)
             fabrics.append(got)
             sources[img.file] = f"{src}:{len(got)}"
     out: dict[str, list[Image.Image]] = {}

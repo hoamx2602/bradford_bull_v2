@@ -4,7 +4,12 @@
 >
 > **Mục tiêu:** từ file logo và ảnh kit có sẵn, tạo ảnh giống logo in trên áo lúc lên sóng, để thử từng bước mà không cần video hay model đã train. Model RF-DETR cũ không bị động tới.
 >
-> **Kết quả bước 1 [ĐO-DA]:** bộ mô phỏng chạy được và có test cơ chế. Nhưng dùng làm ảnh tham chiếu cho matcher B0 (SigLIP 2 không train) thì **kém hơn** gallery hiện tại: ngực/lưng 0,60–0,62 so với 0,78. Gộp với gallery hiện tại cũng kém hơn, và càng thêm mẫu thì càng kém. Nguyên nhân đo được là brand "hub" (§4). **Không bật vào matcher.** Chưa đo công dụng làm dữ liệu train (§5).
+> **Kết quả bước 1 [ĐO-DA]:** bộ mô phỏng chạy được và có test cơ chế. Dùng làm ảnh tham chiếu cho matcher B0 (SigLIP 2 không train), nó **không tốt hơn** gallery hiện tại, và có xu hướng kém hơn:
+> - Ngực/lưng: 0,62 so với 0,78. CI hai bên còn chồng nhau.
+> - `open`: hiệu theo cặp −0,06, CI [−0,11; +0,01], **chưa có ý nghĩa thống kê**.
+> - Bốn lần đo đều cùng chiều, và có một cơ chế đo được: brand "hub" (§4).
+>
+> **Không bật vào matcher.** Chưa đo công dụng làm dữ liệu train (§5).
 
 ## 1. Nằm ở đâu
 
@@ -14,7 +19,7 @@
 | Test cơ chế | `backend/tests/test_generic_synth.py` (14 test, ảnh tổng hợp) |
 | Tạo mẫu + sheet so sánh | `backend/scripts/synth_kit_paste.py` → `DATA_ROOT/results/synth_kit_2026-12-09/` (`samples/`, `compare.jpg`, `summary.json`) |
 | Đo | `scripts/e0_constrained.py --galleries broadcast kitpaste broadcast+kitpaste` → `DATA_ROOT/results/synth_kit_2026-12-09/e0/` (`report_views8.json`, `report_views21.json`) |
-| Tham số | `GENERIC_SYNTH_BEND_MAX`, `_FOLD_AMP`, `_FOLD_SHADE`, `_PRINT_VISIBLE`, `_VIEWS_PER_SIZE` |
+| Tham số | `GENERIC_SYNTH_BEND_MAX`, `_FOLD_AMP`, `_FOLD_SHADE`, `_PRINT_VISIBLE`, `_VIEWS_PER_SIZE`, `_LOGO_WIDTH`, `_PATCHES_PER_PICTURE`, `_FABRIC_COLOUR_TOL` |
 
 Phần camera (phối cảnh, nhoè, ám màu, thu nhỏ, JPEG) dùng chung `gallery.camera`, tách từ `gallery.render`. Output của gallery cũ không đổi: cùng hash trên mẫu cố định, E0 cho đúng số cũ (0,6192 / 0,7845).
 
@@ -28,9 +33,12 @@ Lên sóng, logo không phải file phẳng trên nền một màu. Nó in trên
 Mô phỏng từng điều đó, mọi kích thước đều tương đối (theo chiều cao logo, bề rộng mảnh vải):
 
 1. **`fabric_patches`**: lấy cửa sổ vải trơn từ chính ảnh kit. Cửa sổ phải ngoài nền ảnh, ít cạnh (không dính logo in sẵn, số áo, đường may) và ≥ 99 % điểm ảnh cùng màu (không dính sọc).
-   - Kit cùng màu với nền ảnh (áo đen Bradford trên nền gần đen: 11–15 so với 13) thì không tách được. Khi đó lấy cửa sổ trơn ở bất kỳ đâu và ghi nguồn `picture`.
-2. **`surface`**: hình trụ (cung nhìn thấy tối đa 2 × `BEND_MAX` rad, trục lệch ngẫu nhiên) cộng 3 nếp gấp hình sin. Biên độ nếp tối đa bằng `FOLD_AMP` × chiều cao logo; bước sóng khoảng bề rộng logo. Nếp gấp vừa đẩy lệch phần in, vừa đổ bóng theo độ dốc về một hướng sáng ngẫu nhiên, tối đa ±`FOLD_SHADE`.
-3. **`paste`**: phần in nhân với độ sáng tương đối của vải, nên mang theo bóng và texture có sẵn trong ảnh kit.
+   - Kit cùng màu với nền ảnh (áo đen Bradford trên nền gần đen: 11–15 so với 13) thì không tách được. Dấu hiệu là mặt nạ nền phủ ≥ 85 % ảnh (kit khách 93 %, kit nhà 69 %). Khi đó lấy cửa sổ trơn **cùng màu nền đó**, ghi nguồn `backdrop-coloured kit`.
+   - Các trường hợp khác mà có < 4 cửa sổ trơn (kit sọc, nhiều hoạ tiết): không lấy gì, ghi warning, nguồn `none`. Không lấy nền ảnh sản phẩm thay cho vải.
+2. **`surface`**: hình trụ cộng 3 nếp gấp hình sin.
+   - Hình trụ: cung nhìn thấy tối đa 2 × `BEND_MAX` rad, trục lệch ngẫu nhiên. Mép cung luôn được kẹp trong ±π/2, nên phép chiếu không bị gập.
+   - Nếp gấp: biên độ tối đa `FOLD_AMP` × chiều cao logo, bước sóng khoảng bề rộng logo. Nếp vừa đẩy lệch phần in, vừa đổ bóng theo độ nghiêng của vải về một hướng sáng ngẫu nhiên: ±`FOLD_SHADE` khi vải nghiêng 30°, nếp nông thì bóng nhạt tương ứng.
+3. **`paste`**: phần in nhân với độ sáng tương đối của vải, nên mang theo bóng và texture có sẵn trong ảnh kit. Độ sáng được làm mượt ở đúng cỡ điểm ảnh của ảnh gốc, có sàn mềm, để nhiễu JPEG trên vải gần đen không bị khuếch đại.
    - Chọn mực in: nếu < 60 % điểm ảnh của file nổi lên trên màu vải, dùng bản một màu tương phản nhất. CLB in bản đọc được trên áo: Top Notch có chữ trắng trong file, in trên áo trắng thì thành chữ đen; MCP navy trên áo đen thành trắng.
 4. **`views`**: cắt như crop của detection, qua `gallery.camera`. Mỗi mẫu chọn đều một kit trước, rồi mới chọn mảnh vải trong kit đó.
 
@@ -41,27 +49,33 @@ Giao thức E0, cùng 717 crop (347 crop có vùng pose), SigLIP 2 không train.
 | Gallery | Mẫu / file / cỡ | `open`, có artwork | `pose`+prior mềm, ngực/lưng |
 |---|---|---|---|
 | broadcast (hiện tại) | 7 màu × 3 + bản một màu | 0,62 (0,50–0,69) | **0,78 (0,61–0,84)** |
-| kitpaste | 8 | 0,56 (0,48–0,63) | 0,60 (0,55–0,65) |
-| kitpaste | 21 | 0,56 (0,49–0,63) | 0,62 (0,56–0,68) |
-| broadcast + kitpaste | 8 | 0,61 (0,50–0,67) | 0,73 (0,60–0,77) |
-| broadcast + kitpaste | 21 | 0,59 (0,50–0,65) | 0,68 (0,58–0,70) |
+| kitpaste, code hiện tại | 8 | 0,56 (0,48–0,63) | 0,62 (0,57–0,66) |
+| broadcast + kitpaste, code hiện tại | 8 | 0,61 (0,52–0,67) | 0,74 (0,60–0,77) |
+| kitpaste, trước review 04 | 21 | 0,56 (0,49–0,63) | 0,62 (0,56–0,68) |
+| broadcast + kitpaste, trước review 04 | 21 | 0,59 (0,50–0,65) | 0,68 (0,58–0,70) |
 
-- Lần chạy đầu bị lệch cấu hình: 2/3 số mẫu nằm trên vải đen của kit khách, vì ảnh kit khách cho 24 cửa sổ còn kit nhà chỉ 12. Lần đó cho `kitpaste` ngực/lưng 0,65; gộp 0,78. Đã sửa: rút mẫu cân bằng theo kit (`test_views_are_balanced_across_kits_not_patches`), và dùng vải của kit đang mặc.
-- Theo brand (`pose` + prior mềm, mọi vị trí, 21 mẫu): `kitpaste` hơn chút ở MCP (0,96 → 0,97), Aon (2/36 → 3/36), Fairway (0/3 → 1/3). Nhưng thua nặng ở ACS (0,76 → 0,18), KLG (0,90 → 0,83) và Paints & Lacquers (0,85 → 0,70).
+- **Hiệu theo cặp** ở `open` (cùng crop, bootstrap theo block): `kitpaste` trừ broadcast = −0,06, CI [−0,11; +0,01], trên 23 block. Không có ý nghĩa thống kê ở mức 95 %.
+  - Ở ngực/lưng, CI của hai bên còn chồng nhau; hiệu theo cặp chưa tính.
+  - Kết luận chắc chắn được là kitpaste **không tốt hơn**. "Kém hơn" mới là xu hướng: bốn lần đo cùng chiều, có cơ chế đo được ở §4.
+- **Số mẫu:** 21 mẫu cho kết quả gộp thấp hơn 8 mẫu (0,68 so với 0,73–0,74). Nhưng chỉ có 2 điểm đo và CI chồng nhau, nên chưa đủ để nói "càng nhiều càng kém".
+- **Cấu hình được chốt sau khi xem số trên chính 5 clip này.** Lần chạy đầu có 2/3 số mẫu nằm trên vải đen của kit khách (24 cửa sổ so với 12), cho `kitpaste` ngực/lưng 0,65. Sau đó mới đổi sang dùng vải của đúng kit đang mặc và rút mẫu cân bằng theo kit.
+- Hàng "code hiện tại" đo lại sau các sửa của review 04 (bóng nếp theo độ nghiêng, sàn độ sáng, kẹp hình trụ). Số gần như không đổi.
 
-## 4. Vì sao kém: hub
+## 4. Vì sao không tốt hơn: hub
 
-- **Đo được:** với `kitpaste` (21 mẫu), **149 lần đoán sai rơi vào Fairway** và 67 lần vào Cedar Court. Với broadcast, brand hút nhiều nhất chỉ 48 lần.
-- **Cơ chế:** logo nét mảnh, ít khối (Fairway, Cedar Court) mất hết chi tiết ở cỡ 16–24 px. Khi đó ảnh tham chiếu chỉ còn "vải trắng có nếp và một vệt mờ".
-  - Ảnh như vậy giống mọi crop thật trên áo trắng, vì nền của tham chiếu giờ **đúng là** nền của crop.
-  - Gallery broadcast có nền đủ màu nên không có điểm hút chung như vậy.
-  - Càng nhiều mẫu, càng có nhiều tham chiếu kiểu này, nên kết quả gộp giảm dần theo số mẫu (0,78 → 0,73 → 0,68).
-- **Đã thử và bỏ:** loại bỏ tham chiếu nằm gần brand khác hơn gần brand của nó (không cần nhãn). Hub chỉ chuyển sang brand khác (Fairway → Paints & Lacquers), độ chính xác không tăng. Script thử nằm ngoài repo, không đưa vào code.
-- **Kết luận:** với matcher so khớp không train, nền thật làm hại nhiều hơn có lợi. Matcher này cần tham chiếu **bất biến với nền**, không cần tham chiếu **giống nền**.
+- **Đo được:** với `kitpaste`, phần lớn lỗi đổ về một brand: **Fairway hút 179 lỗi** (code hiện tại; 149 ở bản 21 mẫu), Cedar Court 38. Với broadcast, brand hút nhiều nhất chỉ 48.
+- **Cơ chế:** tham chiếu có **chung nền** với crop thật, tức vải trắng có nếp của chính kit đó. Khi phần logo ít khác biệt, độ giống do nền chung lấn át độ giống do logo, nên tham chiếu giống mọi crop.
+  - Logo nét mảnh ở cỡ nhỏ là trường hợp rõ nhất: 97 % tham chiếu Fairway gây lỗi là bản 16/24 px (review 04).
+  - Nhưng bỏ hai cỡ đó thì độ chính xác tụt còn 0,48 và hub chuyển sang Cedar Court. Vậy gốc là nền chung, không riêng cỡ nhỏ.
+  - Gallery broadcast có nền nhiều màu nên không có điểm hút chung như vậy.
+- **Đã thử và bỏ:** loại bỏ tham chiếu nằm gần brand khác hơn gần brand của nó (không cần nhãn). Hub chỉ chuyển sang brand khác, độ chính xác không tăng. Không đưa vào code.
+- **Kết luận:** matcher so khớp không train cần tham chiếu **bất biến với nền**, không cần tham chiếu **giống nền**.
 
 ## 5. Phạm vi và việc tiếp
 
 Chưa kiểm:
+- Độ nhạy của ngưỡng chọn mực 0,6. Trong `compare.jpg`, EM Workwear và Paints & Lacquers giả lập trông khác hẳn bản in thật.
+- Ablation từng thành phần (tắt cong, tắt nếp, thay vải thật bằng nền phẳng), và khoảng cách miền giữa crop giả và crop thật, đo không cần nhãn.
 - Logo nằm trên dải màu của kit (Romantica trên sọc vàng, MNA trên chevron). Cửa sổ vải trơn không có những vùng này.
 - Che khuất và nhoè mạnh như crop thật (sheet `compare.jpg`).
 - Kit khác, CLB khác.
@@ -69,4 +83,8 @@ Chưa kiểm:
 
 Công dụng dự kiến nhưng chưa đo: làm **dữ liệu train** cho localizer một class "logo" (Phase 1) và matcher học (Phase 2). Mỗi mẫu đã có sẵn box của logo, nền thật của CLB và biến dạng của vải. Đó mới là nơi "giống thật" có giá trị.
 
-Đề xuất bước 2: dán logo đúng **vị trí slot** trên ảnh kit, lấy cả dải màu và đường may quanh nó, rồi xuất box theo định dạng train. Đo bằng recall của một localizer train trên dữ liệu giả, chấm trên box thật của 5 clip. Đây là model mới, thư mục riêng, không động tới RF-DETR cũ.
+Đề xuất bước 2 (có góp ý của review 04, `bradford_bulls_research/notes/2026-12-09_review-04-synth-kit-step1.md`):
+1. Dán logo đúng **vị trí slot** trên ảnh kit, lấy cả dải màu và đường may quanh nó.
+2. Dán vùng thân áo đó lên thân cầu thủ trong frame broadcast thật, định vị bằng keypoint pose, để model thấy cả cỏ, khán đài và biển quảng cáo. Xuất box theo định dạng train.
+3. Train một localizer một class "logo" mới, thư mục riêng, không động tới RF-DETR cũ. Train kèm **nhóm đối chứng**: cùng công thức nhưng logo dán phẳng. Chênh lệch giữa hai nhóm mới là giá trị của bước 1.
+4. Đo recall và precision trên box thật của clip **ngoài** 5 clip chẩn đoán. Kiểm thêm không cần nhãn: 2 fps so với 30 fps, ổn định theo pha lấy mẫu, số box trên frame không có cầu thủ.

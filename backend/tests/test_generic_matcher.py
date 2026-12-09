@@ -329,3 +329,22 @@ def test_soft_prior_recovers_a_logo_pose_put_in_the_neighbouring_zone():
     sc = np.array([0.20, 0.27])                   # the crop clearly looks like the patch
     assert decide(sc, brands, cands).brand == "atm"                        # hard: lost
     assert decide(sc, brands, cands, outside_penalty=0.03).brand == "romantica"
+
+
+def test_a_brand_without_references_is_never_chosen():
+    from app.generic.matcher_b0 import Gallery
+
+    crops = np.eye(3, dtype=np.float32)[:2]
+    g = Gallery(["a", "empty"], [np.eye(3, dtype=np.float32)[:1], np.zeros((0, 3), np.float32)])
+    sc = g.scores(crops)
+    assert np.isfinite(sc).all() and (sc.argmax(1) == 0).all()
+
+
+def test_render_is_composition_then_the_shared_camera():
+    # gallery.render and the synthetic views share one camera chain (design/15 §1)
+    logo = Image.new("RGBA", (60, 20), (200, 20, 20, 255))
+    a = G.render(logo, (240, 240, 240), 16, np.random.default_rng(5), motion=0.15, cast=0.25)
+    canvas = Image.new("RGB", (60 + 12, 20 + 12), (240, 240, 240))
+    canvas.paste(logo, (6, 6), logo)
+    b = G.camera(canvas, 16 / 20, np.random.default_rng(5), motion=0.15, cast=0.25)
+    assert np.array_equal(np.asarray(a), np.asarray(b))

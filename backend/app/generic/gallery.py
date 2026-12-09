@@ -48,7 +48,7 @@ def _key_out_border(rgb: Image.Image) -> Image.Image:
     return Image.fromarray(out.astype(np.uint8), "RGBA")
 
 
-def _sheet_background(a: np.ndarray, k: int = 3, tol: float = 40.0) -> np.ndarray:
+def sheet_background(a: np.ndarray, k: int = 3, tol: float = 40.0) -> np.ndarray:
     """Mask of pixels that look like the picture's own background: close to one
     of the dominant colours of its border (kit pictures are product shots on a
     backdrop, and the backdrop is often most of the image)."""
@@ -67,7 +67,7 @@ def kit_colours(images: list[Path], k: int = 8, min_share: float = 0.03,
     """Dominant colours of the KIT in the kit pictures, always with white and
     black added: shirt, trim and the two extremes logos sit on.
 
-    The picture's backdrop is removed first (`_sheet_background`); otherwise a
+    The picture's backdrop is removed first (`sheet_background`); otherwise a
     dark product-sheet background outweighs the trim colours and k-means returns
     greys. `min_share` is a share of kit pixels, not of the picture."""
     rng = np.random.default_rng(seed)
@@ -75,7 +75,7 @@ def kit_colours(images: list[Path], k: int = 8, min_share: float = 0.03,
     for p in images:
         with Image.open(p) as im:
             a = np.asarray(im.convert("RGB").reduce(4), dtype=np.float32)
-        fg = a[~_sheet_background(a)]
+        fg = a[~sheet_background(a)]
         if len(fg):
             px.append(fg[rng.choice(len(fg), size=min(len(fg), 20000), replace=False)])
     x = np.concatenate(px) if px else np.zeros((0, 3), np.float32)

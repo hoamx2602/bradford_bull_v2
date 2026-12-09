@@ -155,6 +155,8 @@ def main() -> int:
             fp = entry.base_dir / f
             art.update(fp.read_bytes() if fp.is_file() else b"")
     art_digest = art.hexdigest()
+    kit_digest = hashlib.sha1(b"".join((entry.base_dir / img.file).read_bytes()
+                                       for k in entry.pack.kits.values() for img in k.images)).hexdigest()
 
     # OCR: words per brand from names + logo files, text per crop
     words, crop_texts = {}, [[] for _ in crops]
@@ -216,7 +218,9 @@ def main() -> int:
                                        plain_colours, brands, art_digest]).encode()).hexdigest()[:8]
         synth_cfg = hashlib.sha1(json.dumps([cfg, s.generic_synth_bend_max, s.generic_synth_fold_amp,
                                              s.generic_synth_fold_shade, s.generic_synth_print_visible,
-                                             s.generic_synth_views_per_size, s.generic_crop_pad, args.kit]
+                                             s.generic_synth_views_per_size, s.generic_crop_pad, args.kit,
+                                             s.generic_synth_logo_width, s.generic_synth_patches_per_picture,
+                                             s.generic_synth_fabric_colour_tol, kit_digest]
                                             ).encode()).hexdigest()[:8]
         embs = {}
         for gname in ("plain", "broadcast", "kitpaste"):

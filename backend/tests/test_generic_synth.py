@@ -47,6 +47,7 @@ def test_fold_shading_is_bounded_and_centred(seed):
                   fold_len_px=60, fold_shade=0.2)
     assert s.shade.min() >= 0.8 - 1e-5 and s.shade.max() <= 1.2 + 1e-5
     assert abs(float(s.shade.mean()) - 1.0) < 0.05
+    assert np.ptp(s.shade) > 0.05                            # full-depth folds do shade
     assert np.abs(s.flat_y - np.mgrid[0:120, 0:120][0]).max() <= 6 * 3 + 1e-4   # 3 folds
 
 
@@ -100,11 +101,39 @@ def test_fabric_windows_avoid_backdrop_stripes_and_logos(tmp_path):
         assert (np.abs(a - [240, 240, 240]).max(axis=1) < 30).mean() > 0.99
 
 
-def test_kit_of_the_backdrop_colour_falls_back_to_plain_windows(tmp_path):
+def test_kit_of_the_backdrop_colour_falls_back_to_windows_of_that_colour(tmp_path):
     p = tmp_path / "kit.png"
     _kit_picture(shirt=(32, 32, 32)).save(p)
     patches, src = K.fabric_patches(p, 10, np.random.default_rng(0), size_frac=0.08)
-    assert src == "picture" and patches
+    assert src == "backdrop-coloured kit" and patches
+    for q in patches:                                        # the shared colour, no stripe/logo
+        a = np.asarray(q).reshape(-1, 3).astype(int)
+        assert (np.abs(a - [31, 31, 31]).max(axis=1) < 20).mean() > 0.99
+
+
+def test_a_busy_kit_gives_no_fabric_rather_than_backdrop(tmp_path):
+    im = _kit_picture()
+    d = ImageDraw.Draw(im)
+    for y in range(100, 750, 24):                            # hoops all over the shirt
+        d.rectangle([200, y, 900, y + 8], fill=(200, 20, 20))
+    p = tmp_path / "kit.png"
+    im.save(p)
+    patches, src = K.fabric_patches(p, 10, np.random.default_rng(0), size_frac=0.08)
+    assert (patches, src) == ([], "none")
+
+
+def test_a_large_bend_never_folds_the_print_over():
+    for seed in range(20):
+        s = K.surface(10, 300, np.random.default_rng(seed), bend_max=5.0, fold_amp_px=0.0,
+                      fold_len_px=50, fold_shade=0.0)
+        assert np.isfinite(s.flat_x).all() and (np.diff(s.flat_x[5]) > 0).all()
+
+
+def test_fold_shading_follows_fold_depth():
+    rng = lambda: np.random.default_rng(3)  # noqa: E731
+    deep = K.surface(100, 100, rng(), bend_max=0.0, fold_amp_px=6, fold_len_px=60, fold_shade=0.2)
+    shallow = K.surface(100, 100, rng(), bend_max=0.0, fold_amp_px=0.6, fold_len_px=60, fold_shade=0.2)
+    assert np.ptp(shallow.shade) < 0.2 * np.ptp(deep.shade)
 
 
 def test_views_are_small_camera_crops():
