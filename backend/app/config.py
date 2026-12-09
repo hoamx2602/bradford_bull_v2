@@ -430,6 +430,18 @@ class Settings(BaseSettings):
     # convex hull (badge silhouettes become blobs). 0.7 sits in the gap between
     # lettering 0.14-0.56 and badges 0.78-1.0 on the Bradford files (design/14 §5.6).
     generic_gallery_mono_max_solidity: float = Field(default=0.7, gt=0, le=1)
+    # Synthetic kit logos (design/15, app/generic/synth): a logo printed on the
+    # kit's own fabric over a torso cylinder and folds. Visible arc of the
+    # cylinder up to 2 x this (radians); fold amplitude as a share of the logo
+    # height; brightness swing on the steepest fold.
+    generic_synth_bend_max: float = Field(default=0.9, ge=0, le=1.5)
+    generic_synth_fold_amp: float = Field(default=0.06, ge=0, le=0.5)
+    generic_synth_fold_shade: float = Field(default=0.15, ge=0, le=0.9)
+    # Print the logo file as is only when this share of it stands out from the
+    # fabric; otherwise the single-ink variant that contrasts most.
+    generic_synth_print_visible: float = Field(default=0.6, ge=0, le=1)
+    # Kit-pasted views per logo file and gallery size (random fabric patch each).
+    generic_synth_views_per_size: int = Field(default=8, ge=1)
     # Per-match normalisation of brand scores (z-score per brand over the crops
     # of one match) against "hub" brands; matches with fewer crops are left raw.
     # 0 = off. Off by default: E0 2026-12-09 gave +7 pts on SigLIP v1 and -3 pts

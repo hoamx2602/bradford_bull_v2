@@ -36,6 +36,7 @@ from app.generic.evaluate import (Crop, crops_to_json, frame_size, match_fact,  
                                   sample_crops, summarise)  # noqa: E402
 from app.generic.matcher_b0 import Embedder, Gallery, decide, match_normalise  # noqa: E402
 from app.generic.registry import load_registry  # noqa: E402
+from app.generic.synth import kit_paste  # noqa: E402
 from app.models_zoo.registry import resolve_device  # noqa: E402
 
 DUMPS = DATA_ROOT / "results" / "doc01_ingest_2026-11-27" / "dets"
@@ -118,6 +119,10 @@ def main() -> int:
     ap.add_argument("--norm-min-crops", type=int, default=30,
                     help="per-match normalisation variant (+norm); measured regardless of the "
                          "GENERIC_MATCH_NORM_MIN_CROPS default")
+    ap.add_argument("--galleries", nargs="+", default=["plain", "broadcast"],
+                    choices=["plain", "broadcast", "kitpaste", "broadcast+kitpaste"],
+                    help="reference galleries to measure; kitpaste = logos printed on the kit's "
+                         "fabric (design/15)")
     ap.add_argument("--facts", nargs="*", default=["G", "H"],
                     help="clips with OUT/facts_<clip>.json (pose zone per detection) for the "
                          "region-from-pose candidate set")
@@ -131,11 +136,20 @@ def main() -> int:
     reg = load_registry(REGISTRY_DIR)
     plain, bcast, missing, plain_colours = build_galleries(reg, args.club, args.kit, s)
     brands = sorted(bcast)
+    galleries = {"plain": plain, "broadcast": bcast}
+    if "kitpaste" in args.galleries or "broadcast+kitpaste" in args.galleries:
+        print("kit-pasted views (design/15) ...")
+        # the fabric of the kit worn in these clips (a Fixture Pack gives it per match)
+        kp, fabric = kit_paste.club_kit_views(reg.club_entry(args.club), brands, s, kits=[args.kit])
+        print(f"  fabric: {fabric}; brands without a printable view: "
+              f"{sorted(set(brands) - set(kp))}")
+        galleries["kitpaste"] = {b: kp.get(b, []) for b in brands}
     print(f"{len(crops)} crops; {len(brands)} brands with artwork; no artwork: {missing}")
     print(f"backgrounds: {plain_colours}")
     # gallery cache key part: the artwork bytes and the code that renders them
     entry = reg.club_entry(args.club)
-    art = hashlib.sha1(Path(G.__file__).read_bytes() + Path(artefacts_mod.__file__).read_bytes())
+    art = hashlib.sha1(Path(G.__file__).read_bytes() + Path(artefacts_mod.__file__).read_bytes()
+                       + Path(kit_paste.__file__).read_bytes())
     for b in brands:
         for f in entry.pack.brands[b].logos:
             fp = entry.base_dir / f
@@ -200,9 +214,25 @@ def main() -> int:
                                        s.generic_gallery_mono, s.generic_gallery_motion, s.generic_gallery_cast,
                                        s.generic_gallery_min_visible, s.generic_gallery_mono_max_solidity,
                                        plain_colours, brands, art_digest]).encode()).hexdigest()[:8]
-        for gname, gal in (("plain", plain), ("broadcast", bcast)):
-            ge = _cached(out / f"emb_{tag}_{gname}_{cfg}.npz",
-                         lambda gal=gal: {b: emb.embed(gal[b]) for b in brands})
+        synth_cfg = hashlib.sha1(json.dumps([cfg, s.generic_synth_bend_max, s.generic_synth_fold_amp,
+                                             s.generic_synth_fold_shade, s.generic_synth_print_visible,
+                                             s.generic_synth_views_per_size, s.generic_crop_pad, args.kit]
+                                            ).encode()).hexdigest()[:8]
+        embs = {}
+        for gname in ("plain", "broadcast", "kitpaste"):
+            if gname not in galleries:
+                continue
+            gal = galleries[gname]
+            key = synth_cfg if gname == "kitpaste" else cfg
+            embs[gname] = _cached(out / f"emb_{tag}_{gname}_{key}.npz",
+                                  lambda gal=gal: {b: emb.embed(gal[b]) if gal[b] else
+                                                   np.zeros((0, crop_e.shape[1]), np.float32)
+                                                   for b in brands})
+        if "broadcast+kitpaste" in args.galleries:
+            embs["broadcast+kitpaste"] = {b: np.concatenate([embs["broadcast"][b], embs["kitpaste"][b]])
+                                          for b in brands}
+        for gname in args.galleries:
+            ge = embs[gname]
             g = Gallery(brands, [ge[b] for b in brands])
             raw = g.scores(crop_e, top_k=s.generic_gallery_top_k)
             raw_by[(tag, gname)] = raw
@@ -221,6 +251,8 @@ def main() -> int:
                 variants = {"image": None, "image+ocr": s.generic_ocr_min_similarity}
                 if gname == "broadcast":
                     variants |= {f"image+ocr@{t}": t for t in (0.7, 0.9)}
+                if gname not in ("plain", "broadcast"):        # synthetic galleries: image only
+                    variants = {"image": None}
                 # "pose" and "open@pose" are scored on the crops with a pose zone only,
                 # so the two are comparable (same crops, different candidate sets)
                 in_scope = ([p is not None for p in pose_set] if "pose" in cname

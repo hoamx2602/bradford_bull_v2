@@ -1,0 +1,309 @@
+"""Synthetic step 1 (design/15): a logo bent like printed cloth on the club's kit.
+
+Mechanism: on air, a shirt logo is not a flat file on a flat colour (what
+gallery.render draws). It is printed on fabric that wraps a torso, so the
+mark is compressed towards the sides of the body (cylinder foreshortening),
+displaced and shaded by folds, and takes on the fabric's own lighting and
+texture. Those changes shift the logo's shape and contrast, which an image
+embedding sees. We model them from the club pack alone:
+
+1. `fabric_patches`: plain windows of the kit pictures (no backdrop, no
+   printed logos or stripes), i.e. the club's real fabric with its rendered
+   lighting.
+2. `surface`: a cloth surface over the patch, a cylinder (torso curvature,
+   random arc and axis offset) plus a few sinusoidal folds; returns where each
+   pixel's print comes from and how folds shade it.
+3. `paste`: the logo printed on that surface, shaded by the fabric's relative
+   luminance and the folds; a light logo on a light patch is swapped for the
+   single-ink variant that contrasts (as clubs print white marks on dark kits).
+4. `views`: cut like a detection crop and passed through `gallery.camera`.
+
+Every size is relative (logo height, patch width), so the result does not
+depend on the resolution of the files. Pure image functions (numpy, PIL,
+cv2 imported lazily).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from app.generic import gallery as G
+from app.generic.registry.loader import Entry
+from app.generic.registry.validator import image_problem
+
+
+@dataclass(frozen=True)
+class Surface:
+    """Per patch pixel: the flat print coordinates it shows and a shading gain."""
+
+    flat_x: np.ndarray          # (H, W) float32, print-plane x of each pixel
+    flat_y: np.ndarray          # (H, W) float32
+    shade: np.ndarray           # (H, W) float32, fold shading, 1 = none
+    flat_width: float           # width of the print plane the patch shows
+
+
+@dataclass(frozen=True)
+class KitSample:
+    image: Image.Image          # the patch with the logo printed on it (RGB)
+    box: tuple[int, int, int, int]   # logo bounding box in `image`
+    ink: str                    # "file" or "mono" (single-ink variant used)
+
+
+def fabric_patches(kit_image: Path, n: int, rng: np.random.Generator, size_frac: float = 0.09,
+                   max_edge: float = 0.01, work_px: int = 1200, min_found: int = 4,
+                   colour_tol: float = 40.0, min_plain: float = 0.99) -> tuple[list[Image.Image], str]:
+    """Up to `n` plain-fabric windows of a kit picture: square, `size_frac` of
+    the picture's long side, entirely off the backdrop, with at most `max_edge`
+    of their pixels on an edge and `min_plain` within `colour_tol` of their
+    median colour (no printed logo, number, stripe, trim or seam).
+
+    Returns (patches, source). source "kit" when they lie on the kit; "picture"
+    when fewer than `min_found` do and plain windows anywhere in the picture are
+    used instead. That happens when the kit has the backdrop's colour (a black
+    kit on a near-black product sheet: no colour separates them), and then a
+    plain window looks like that kit's fabric anyway."""
+    import cv2
+
+    with Image.open(kit_image) as im:
+        full = im.convert("RGB")
+    f = work_px / max(full.size)
+    small = full.resize((round(full.width * f), round(full.height * f)), Image.Resampling.BOX)
+    a = np.asarray(small, dtype=np.float32)
+    fg = ~G._sheet_background(a)
+    gray = cv2.cvtColor(a.astype(np.uint8), cv2.COLOR_RGB2GRAY)
+    edges = cv2.Canny(gray, 30, 90) > 0
+    k = max(8, round(size_frac * work_px))
+
+    def integral(m: np.ndarray) -> np.ndarray:
+        return np.pad(m.astype(np.int64).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+
+    ifg, ied = integral(fg), integral(edges)
+    stride = max(2, k // 4)
+    ys, xs = np.mgrid[0:a.shape[0] - k:stride, 0:a.shape[1] - k:stride]
+    ys, xs = ys.ravel(), xs.ravel()
+
+    def box_sum(ii: np.ndarray) -> np.ndarray:
+        return ii[ys + k, xs + k] - ii[ys, xs + k] - ii[ys + k, xs] + ii[ys, xs]
+
+    plain = box_sum(ied) <= max_edge * k * k
+    # one colour: no stripe or trim cutting a corner without many edge pixels
+    for i in np.flatnonzero(plain):
+        w = a[ys[i]:ys[i] + k:2, xs[i]:xs[i] + k:2].reshape(-1, 3)
+        plain[i] = (np.abs(w - np.median(w, axis=0)).max(axis=1) < colour_tol).mean() >= min_plain
+    ok = plain & (box_sum(ifg) == k * k)
+    source = "kit"
+    if ok.sum() < min_found:
+        ok, source = plain, "picture"
+    ys, xs = ys[ok], xs[ok]
+    if not len(ys):
+        return [], source
+    pick = rng.choice(len(ys), size=min(n, len(ys)), replace=False)
+    out = []
+    for i in pick:
+        x0, y0 = xs[i] / f, ys[i] / f
+        out.append(full.crop((round(x0), round(y0), round(x0 + k / f), round(y0 + k / f))))
+    return out, source
+
+
+def surface(h: int, w: int, rng: np.random.Generator, bend_max: float,
+            fold_amp_px: float, fold_len_px: float, fold_shade: float,
+            n_folds: int = 3) -> Surface:
+    """Cloth over an h x w patch: a cylinder whose visible arc is up to
+    2 x `bend_max` radians (axis offset at random), plus `n_folds` sinusoidal
+    folds of amplitude up to `fold_amp_px` and wavelength around
+    `fold_len_px`. Folds move the print along their height field and shade it
+    by its slope towards a random light direction; the steepest slope gives
+    +-`fold_shade`."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    theta = float(rng.uniform(0.0, bend_max))
+    if theta < 1e-3:
+        flat_x, flat_width = xx, float(w)
+    else:
+        c = float(rng.uniform(-0.5, 0.5)) * theta          # torso axis off the patch centre
+        lo, hi = np.sin(c - theta), np.sin(c + theta)
+        r = w / (hi - lo)                                  # cylinder radius in pixels
+        ang = np.arcsin(np.clip(xx / r + lo, -1.0, 1.0))
+        flat_x = ((ang - (c - theta)) * r).astype(np.float32)
+        flat_width = float(2 * theta * r)
+    z = np.zeros((h, w), np.float32)
+    gx = np.zeros((h, w), np.float32)
+    gy = np.zeros((h, w), np.float32)
+    for _ in range(n_folds):
+        amp = fold_amp_px * float(rng.uniform(0.3, 1.0))
+        lam = max(4.0, fold_len_px * float(rng.uniform(0.5, 1.5)))
+        alpha = float(rng.uniform(0, np.pi))
+        ph = float(rng.uniform(0, 2 * np.pi))
+        arg = 2 * np.pi * (xx * np.cos(alpha) + yy * np.sin(alpha)) / lam + ph
+        z += amp * np.sin(arg)
+        d = amp * 2 * np.pi / lam * np.cos(arg)
+        gx += d * np.cos(alpha)
+        gy += d * np.sin(alpha)
+    beta = float(rng.uniform(0, 2 * np.pi))
+    slope = gx * np.cos(beta) + gy * np.sin(beta)
+    peak = float(np.abs(slope).max())
+    shade = 1.0 + fold_shade * slope / peak if peak > 1e-6 else np.ones_like(z)
+    return Surface(flat_x, (yy + z).astype(np.float32), shade.astype(np.float32), flat_width)
+
+
+def choose_ink(logo: Image.Image, bg: tuple[int, int, int], print_visible: float,
+               max_solidity: float, min_contrast: float = 60.0) -> tuple[Image.Image, str] | None:
+    """The logo as printed on a `bg` kit: the file when most of it stands out
+    (`print_visible` of its opaque pixels), else the single-ink variant with the
+    most contrast, else None. Clubs print the version that reads on the shirt:
+    a file whose word mark is white keeps only its icon on a white kit."""
+    if G.visible_share(logo, bg, min_contrast) >= print_visible:
+        return logo, "file"
+    best = None
+    for v in G.mono_variants(logo, max_solidity=max_solidity):
+        ink = tuple(int(c) for c in np.asarray(v)[..., :3].reshape(-1, 3)[0])
+        c = G.contrast(ink, bg)
+        if c >= min_contrast and (best is None or c > best[0]):
+            best = (c, v)
+    return (best[1], "mono") if best else None
+
+
+def paste(logo: Image.Image, patch: Image.Image, rng: np.random.Generator, *, bend_max: float,
+          fold_amp: float, fold_shade: float, print_visible: float, max_solidity: float,
+          width_frac: tuple[float, float] = (0.4, 0.75), min_patch_px: int = 640) -> KitSample | None:
+    """Print `logo` on `patch` over a random `surface`. The logo spans
+    `width_frac` of the print plane; folds scale with the logo (`fold_amp` x its
+    height, wavelength about its width). None when the logo cannot be printed
+    visibly on this fabric."""
+    import cv2
+
+    if min(patch.size) < min_patch_px:                      # print at a resolution above the
+        f = min_patch_px / min(patch.size)                    # largest view, not below it
+        patch = patch.resize((round(patch.width * f), round(patch.height * f)), Image.Resampling.BICUBIC)
+    pa = np.asarray(patch.convert("RGB"), dtype=np.float32)
+    h, w = pa.shape[:2]
+    bg = tuple(int(v) for v in np.median(pa.reshape(-1, 3), axis=0))
+    chosen = choose_ink(logo, bg, print_visible, max_solidity)
+    if chosen is None:
+        return None
+    art, ink = chosen
+    lw = float(rng.uniform(*width_frac)) * w
+    lh = lw * art.height / art.width
+    if lh > 0.6 * h:                                         # tall marks: limit by height
+        lh = 0.6 * h
+        lw = lh * art.width / art.height
+    art = art.resize((max(2, round(lw)), max(2, round(lh))), Image.Resampling.LANCZOS)
+    s = surface(h, w, rng, bend_max, fold_amp_px=fold_amp * lh, fold_len_px=lw,
+                fold_shade=fold_shade)
+    ox = float(rng.uniform(0, max(0.0, s.flat_width - lw)))
+    oy = float(rng.uniform(0.1 * h, max(0.1 * h, 0.9 * h - lh)))
+    la = np.asarray(art, dtype=np.float32)
+    pre = la.copy()
+    pre[..., :3] *= la[..., 3:4] / 255.0                      # premultiplied: no dark fringes
+    src = cv2.remap(pre, s.flat_x - ox, s.flat_y - oy, cv2.INTER_LINEAR,
+                    borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+    alpha = src[..., 3:4] / 255.0
+    rgb = np.where(alpha > 1e-3, src[..., :3] / np.maximum(alpha, 1e-3), 0.0)
+    # the print takes on the fabric's lighting and texture: relative luminance
+    lum = cv2.GaussianBlur(pa @ np.array([0.299, 0.587, 0.114], np.float32), (0, 0), 1.0)
+    fabric = np.clip(lum / max(1.0, float(np.median(lum))), 0.3, 1.6)[..., None]
+    shade = s.shade[..., None]
+    out = pa * shade * (1 - alpha) + rgb * fabric * shade * alpha
+    mask = alpha[..., 0] > 0.5
+    if not mask.any():
+        return None
+    ys, xs = np.nonzero(mask)
+    box = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+    return KitSample(Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)), box, ink)
+
+
+def crop_view(sample: KitSample, short_px: int, rng: np.random.Generator, pad: float,
+              motion: float, cast: float) -> Image.Image:
+    """The sample cut like a detection crop (`pad` x the box's long side around
+    it) and passed through the camera chain to a logo short side of `short_px`."""
+    x0, y0, x1, y1 = sample.box
+    m = round(pad * max(x1 - x0, y1 - y0))
+    W, H = sample.image.size
+    crop = sample.image.crop((max(0, x0 - m), max(0, y0 - m), min(W, x1 + m), min(H, y1 + m)))
+    return G.camera(crop, short_px / max(1, min(x1 - x0, y1 - y0)), rng, motion=motion, cast=cast)
+
+
+def views(logo: Image.Image, fabrics: list[list[Image.Image]], sizes_px: list[int], per_size: int,
+          seed: int, settings, tries: int = 4) -> list[Image.Image]:
+    """`per_size` kit-pasted camera views of one logo file per size. Each view
+    picks a fabric group (one kit picture) uniformly, then a patch in it, so a
+    picture with more plain windows does not get more views. Patches the logo
+    cannot be printed on visibly are skipped."""
+    rng = np.random.default_rng(seed)
+    out = []
+    groups = [g for g in fabrics if g]
+    if not groups:
+        return out
+    for size in sizes_px:
+        for _ in range(per_size):
+            for _ in range(tries):
+                group = groups[int(rng.integers(len(groups)))]
+                patch = group[int(rng.integers(len(group)))]
+                smp = paste(logo, patch, rng, bend_max=settings.generic_synth_bend_max,
+                            fold_amp=settings.generic_synth_fold_amp,
+                            fold_shade=settings.generic_synth_fold_shade,
+                            print_visible=settings.generic_synth_print_visible,
+                            max_solidity=settings.generic_gallery_mono_max_solidity)
+                if smp is not None:
+                    out.append(crop_view(smp, size, rng, settings.generic_crop_pad,
+                                         settings.generic_gallery_motion, settings.generic_gallery_cast))
+                    break
+    return out
+
+
+def club_kit_views(entry: Entry, brands: list[str], settings, kits: list[str] | None = None,
+                   seed: int = 0, n_patches: int = 24
+                   ) -> tuple[dict[str, list[Image.Image]], dict[str, str]]:
+    """Kit-pasted views of `brands` of one club pack version on the fabric of
+    `kits` (all kits when None; a match's Fixture Pack says which one is worn):
+    brand -> views, and per kit picture where its fabric came from."""
+    pack, base = entry.pack, entry.base_dir
+    rng = np.random.default_rng(seed)
+    fabrics: list[list[Image.Image]] = []
+    sources: dict[str, str] = {}
+    for name, kit in pack.kits.items():
+        if kits is not None and name not in kits:
+            continue
+        for img in kit.images:
+            got, src = fabric_patches(base / img.file, n_patches, rng)
+            fabrics.append(got)
+            sources[img.file] = f"{src}:{len(got)}"
+    out: dict[str, list[Image.Image]] = {}
+    for key in brands:
+        brand = pack.brands.get(key)
+        files = [f for f in (brand.logos if brand else []) if not image_problem(base / f)]
+        ims = [im for i, f in enumerate(files)
+               for im in views(G.load_logo(base / f), fabrics, settings.generic_gallery_sizes_px,
+                               settings.generic_synth_views_per_size, seed=seed + i,
+                               settings=settings)]
+        if ims:
+            out[key] = ims
+    return out, sources
+
+
+def compare_sheet(synthetic: dict[str, list[Image.Image]], real: dict[str, list[Image.Image]],
+                  per_side: int = 6, cell: int = 64) -> Image.Image:
+    """One row per brand: `per_side` synthetic views (left) and real crops of the
+    same brand (right), each scaled to fit a cell, for a person to judge whether
+    the synthetic ones look like broadcast."""
+    rows = sorted(synthetic)
+    gap = cell // 2
+    sheet = Image.new("RGB", (150 + (2 * per_side) * cell + gap, max(1, len(rows)) * (cell + 6) + 20),
+                      (24, 24, 24))
+    d = ImageDraw.Draw(sheet)
+    d.text((150, 4), "synthetic (kit-pasted)", fill=(230, 230, 230))
+    d.text((150 + per_side * cell + gap, 4), "real broadcast crops", fill=(230, 230, 230))
+    for r, key in enumerate(rows):
+        y = 20 + r * (cell + 6)
+        d.text((6, y + cell // 2 - 6), key[:22], fill=(230, 230, 230))
+        syn = synthetic[key]
+        picks = [syn[int(i)] for i in np.linspace(0, len(syn) - 1, min(per_side, len(syn)))] if syn else []
+        for side, ims in ((0, picks), (1, real.get(key, [])[:per_side])):
+            for c, im in enumerate(ims):
+                t = im.convert("RGB").copy()
+                t.thumbnail((cell - 4, cell - 4))
+                x = 150 + side * (per_side * cell + gap) + c * cell
+                sheet.paste(t, (x + (cell - t.width) // 2, y + (cell - t.height) // 2))
+    return sheet

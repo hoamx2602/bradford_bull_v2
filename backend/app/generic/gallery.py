@@ -272,11 +272,18 @@ def render(logo: Image.Image, bg: tuple[int, int, int], short_px: int,
     m = int(round(pad * max(w, h)))
     canvas = Image.new("RGB", (w + 2 * m, h + 2 * m), bg)
     canvas.paste(logo, (m, m), logo)
-    canvas = _perspective(canvas, rng, strength=0.08)
+    return camera(canvas, short_px / max(1, min(w, h)), rng, motion=motion, cast=cast)
+
+
+def camera(canvas: Image.Image, scale: float, rng: np.random.Generator,
+           motion: float = 0.0, cast: float = 0.0, perspective: float = 0.08) -> Image.Image:
+    """What the broadcast chain does to a crop-sized `canvas`: mild perspective,
+    optional motion blur and colour cast, downscale by `scale` (box filter, as a
+    sensor integrates), a little focus blur and JPEG."""
+    canvas = _perspective(canvas, rng, strength=perspective)
     if motion > 0:
         canvas = _motion_blur(canvas, rng, motion)
     canvas = _colour_cast(canvas, rng, cast)
-    scale = short_px / max(1, min(w, h))
     size = (max(4, round(canvas.width * scale)), max(4, round(canvas.height * scale)))
     small = canvas.resize(size, Image.Resampling.BOX)
     radius = float(rng.uniform(0.0, 0.8))

@@ -72,6 +72,9 @@ class Gallery:
         """(N, B): per crop and brand, mean of the top_k cosine similarities."""
         cols = []
         for e in self.embs:
+            if len(e) == 0:                                     # no reference: never the best
+                cols.append(np.full(len(crops), -1.0, np.float32))
+                continue
             sim = crops @ e.T                                   # (N, M)
             k = min(top_k, sim.shape[1])
             cols.append(np.sort(sim, axis=1)[:, -k:].mean(axis=1))
