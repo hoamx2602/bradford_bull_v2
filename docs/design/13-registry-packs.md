@@ -222,15 +222,17 @@ Sau mỗi lần upload một Club Pack hợp lệ, backend dựng ở nền (`Ba
 | `review.jpg` | Mỗi brand một hàng: file logo, rồi render từ nhỏ tới lớn, để người duyệt nhìn một lượt |
 | `summary.json` | Thời điểm dựng, màu nền, số render mỗi brand, `noArtwork`, `skippedFiles` |
 
-Trong lúc dựng có file `.building`; lỗi ghi vào `error.txt` và trạng thái thành `failed`. Pack trong git không qua upload, nên dựng bằng `POST …/artefacts`. Trang Registry của dashboard có mục "Club artefacts": trạng thái, nút Build/Rebuild, dải màu mỗi kit và sheet duyệt.
+Mỗi version chỉ có một lần dựng chạy cùng lúc: request nhận việc giữ chỗ trong bộ nhớ tiến trình, request sau nhận `building` mà không dựng thêm. Server chết giữa chừng thì sau khi khởi động lại trạng thái không kẹt ở `building`; thư mục dở dang bị xoá ở lần dựng sau. Giả định API chạy một tiến trình uvicorn (`backend/Dockerfile`), như job worker. `summary.json` ghi cuối cùng và atomic, nên có nó nghĩa là dựng xong. Lỗi ghi vào `error.txt`, trạng thái thành `failed`.
+
+Chưa có: phát hiện artefact cũ khi file logo trong git đổi mà chưa dựng lại (`summary.json` chưa có hash artwork); chọn version cũ trên dashboard (API có `on=`). Pack trong git không qua upload, nên dựng bằng `POST …/artefacts`. Trang Registry của dashboard có mục "Club artefacts": trạng thái, nút Build/Rebuild, dải màu mỗi kit và sheet duyệt.
 
 Code dùng chung với E0: `app/generic/artefacts.py::club_galleries` là hàm `scripts/e0_constrained.py` gọi, nên gallery duyệt trên dashboard đúng là gallery đã đo. Đã kiểm: E0 chạy lại sau khi tách hàm cho đúng số cũ (open 0.6165, pose~soft chest/back 0.779) [ĐO-DA].
 
 **Lỗi tìm ra nhờ sheet duyệt** (design/14 §5.6). Sheet đầu tiên của Bradford có nhiều ô trống: logo đặt trên tấm nền đặc (MNA, EM Workwear) bị tô một màu thành hình chữ nhật; logo trắng trên nền kem gần như vô hình; huy hiệu Paints & Lacquers tô một màu thành một cục tròn. Ảnh tham chiếu trống giống mọi crop nhạt hoặc tối. Đã sửa ba cơ chế trong `gallery.py`:
 
-- `plate_colour` + `ink_mask`: phát hiện tấm nền (một màu phủ ≥ 50 % khung logo) và chỉ tô lại phần mực.
+- `plate_colour` + `ink_mask`: phát hiện tấm nền (một màu phủ ≥ 50 % ảnh, viền ngoài đặc, có mực khác màu trên đó) và chỉ tô lại phần mực.
 - `visible_share`: bỏ màu nền mà < 5 % điểm ảnh của logo nổi lên được.
-- `solidity`: không tạo bản một màu khi phần mực gần lấp đầy bao lồi (> 0.7). Trên 20 file logo Bradford: chữ 0.14–0.56, huy hiệu 0.78–1.0.
+- `is_blob`: không tạo bản một màu khi phần mực là một khối liền, không lỗ, gần lồi (solidity > 0.7). Ngưỡng đọc từ chính 20 file logo Bradford dùng để chẩn đoán, chỉ một brand nằm trên ngưỡng; chưa kiểm trên CLB khác (design/14 §5.6).
 
 Brand mà artwork không nổi trên màu kit nào cũng vào `noArtwork`. Ngưỡng là `GENERIC_GALLERY_MIN_VISIBLE` (0,05) và `GENERIC_GALLERY_MONO_MAX_SOLIDITY` (0,7); E0 dùng cùng giá trị. Dựng artefact của Bradford (16 brand) mất khoảng 60 giây trên M-series [ĐO-DA].
 

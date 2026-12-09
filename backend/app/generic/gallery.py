@@ -111,15 +111,20 @@ def _colour_cast(im: Image.Image, rng: np.random.Generator, strength: float) -> 
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
 
 
-def plate_colour(logo: Image.Image, min_area: float = 0.5,
-                 tol: float = 60.0) -> tuple[int, int, int] | None:
+def plate_colour(logo: Image.Image, min_area: float = 0.5, tol: float = 60.0,
+                 min_outline_solidity: float = 0.9,
+                 min_ink: float = 0.02) -> tuple[int, int, int] | None:
     """The colour of a solid plate the artwork sits on (a badge, patch or box,
-    possibly rotated), or None. A plate is one colour covering at least
-    `min_area` of the logo's bounding box; a plain word mark covers much less,
-    so its ink is never taken for a plate."""
+    possibly rotated), or None. A plate is all three:
+    - one colour covering at least `min_area` of the image;
+    - a filled outline: the logo's opaque silhouette nearly fills its convex
+      hull (`min_outline_solidity`), as a box or disc does and lettering on a
+      transparent background does not, however bold;
+    - something else on it: at least `min_ink` of the opaque pixels are not
+      plate-coloured (otherwise the "plate" is the mark itself, in one ink)."""
     a = np.asarray(logo, dtype=np.float32)
     opaque = a[..., 3] > 128
-    if not opaque.any():
+    if not opaque.any() or solidity(opaque) < min_outline_solidity:
         return None
     px = a[..., :3][opaque]
     q = (px // 32).astype(np.int32)
@@ -127,7 +132,7 @@ def plate_colour(logo: Image.Image, min_area: float = 0.5,
     k = keys[counts.argmax()]
     centre = px[(q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2]) == k].mean(axis=0)
     near = np.abs(px - centre).max(axis=1) < tol
-    if near.sum() < min_area * opaque.size:
+    if near.sum() < min_area * opaque.size or (~near).mean() < min_ink:
         return None
     return tuple(int(v) for v in px[near].mean(axis=0))  # type: ignore[return-value]
 
@@ -166,6 +171,32 @@ def solidity(mask: np.ndarray) -> float:
     return float(min(1.0, mask.sum() / area)) if area > 0 else 1.0
 
 
+def is_blob(mask: np.ndarray, max_solidity: float = 0.7, main_share: float = 0.9,
+            max_hole: float = 0.03) -> bool:
+    """True when `mask` in one ink would be a featureless blob: one piece
+    (`main_share` of the ink in the largest connected component), no real
+    hole (the largest enclosed gap < `max_hole` of the filled area) and nearly
+    convex (solidity > `max_solidity`). Lettering escapes by having several
+    pieces (bold "IBM") or a counter (the smallest, Arial Black "A", is 6 % of
+    the letter); a badge silhouette has neither, only speckle (Paints &
+    Lacquers: largest gap 1.3 %). design/14 §5.6."""
+    import cv2
+
+    m = mask.astype(np.uint8)
+    if not m.any() or solidity(mask) <= max_solidity:
+        return False
+    _, _, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    if stats[1:, cv2.CC_STAT_AREA].max() < main_share * m.sum():
+        return False
+    bg = np.pad(1 - m, 1, constant_values=1)             # background, padded so it is connected
+    _, flood, _, _ = cv2.floodFill(bg.copy(), None, (0, 0), 2)
+    holes = (flood[1:-1, 1:-1] == 1).astype(np.uint8)
+    if not holes.any():
+        return True
+    _, _, hstats, _ = cv2.connectedComponentsWithStats(holes, connectivity=4)
+    return hstats[1:, cv2.CC_STAT_AREA].max() < max_hole * (m.sum() + holes.sum())
+
+
 def mono_variants(logo: Image.Image, min_ink: float = 0.02, max_ink: float = 0.9,
                   max_solidity: float = 0.7) -> list[Image.Image]:
     """The logo's mark in single inks: white, black and its own dominant ink colour.
@@ -177,17 +208,18 @@ def mono_variants(logo: Image.Image, min_ink: float = 0.02, max_ink: float = 0.9
     opaque plate would otherwise recolour into a flat rectangle, a blank
     reference that resembles every crop. No variants when the mark cannot be
     separated from a plate (less than `min_ink` or more than `max_ink` of the
-    opaque area), or when the mark nearly fills its convex hull (`solidity` >
-    `max_solidity`): a badge silhouette in one ink is a blob, not a reference.
-    0.7 sits in the gap seen on the 20 Bradford logo files (design/14 §5.6):
-    lettering 0.14-0.56, silhouettes 0.78-1.0."""
+    opaque area), or when the mark in one ink is a featureless blob (`is_blob`:
+    one piece, no holes, solidity > `max_solidity`), as a badge silhouette is.
+    0.7 was read off the 20 Bradford logo files (design/14 §5.6): lettering
+    0.14-0.56, silhouettes 0.78-1.0; the piece and hole tests keep bold
+    lettering above 0.7 (Arial Black letters reach 0.87)."""
     a = np.asarray(logo, dtype=np.float32)
     opaque = a[..., 3] > 128
     mask = ink_mask(logo)
     share = mask.sum() / max(1, opaque.sum())
     if not mask.any() or (plate_colour(logo) is not None and not min_ink <= share <= max_ink):
         return []
-    if solidity(mask) > max_solidity:      # a silhouette in one ink is a featureless blob
+    if is_blob(mask, max_solidity):        # a silhouette in one ink is a featureless blob
         return []
     inks = [(255, 255, 255), (0, 0, 0)]
     dom = tuple(int(v) for v in np.median(a[..., :3][mask], axis=0))

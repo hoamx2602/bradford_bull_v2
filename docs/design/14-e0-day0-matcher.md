@@ -6,7 +6,7 @@
 >
 > **Trả lời [ĐO-DA]:** cấu hình thực tế tốt nhất là SigLIP 2, gallery broadcast, prior mềm theo vùng ước lượng từ pose. Cấu hình này được cố định trước khi chạy (`HEADLINE` trong script).
 > - Top-1 ngực/lưng: **0,78**, n = 181 crop. Nhưng số crop này chỉ đến từ 9 block 5 giây của 2 clip, 88% thuộc clip H. CI bootstrap theo block là **0,61–0,84**; Wilson 0,72–0,84 coi các crop là độc lập nên quá hẹp.
-> - Tính đều theo brand (macro): **0,52**. Romantica 0/17, Aon 1/36.
+> - Tính đều theo brand (macro): **0,52**. Romantica 0/17 ở ngực/lưng; Aon 2/36 ở mọi vị trí.
 > - Top-1 mọi vị trí: 0,73 (block CI 0,67–0,77, n = 347).
 > - Số trên là sau ba sửa gallery của §5.6 (ngày 2026-12-09, lần chạy thứ hai); trước đó 0,779 và 0,726.
 >
@@ -183,10 +183,13 @@ Tìm ra khi xem sheet duyệt gallery của artefact 3a.4 ([doc 13 §9](13-regis
   - Huy hiệu đặc (Paints & Lacquers): bản một màu ra một cục tròn.
   - Ảnh trống giống mọi crop nhạt hoặc tối, nên làm hub. Lỗi xảy ra với bất kỳ CLB nào có artwork kiểu này, không riêng Bradford.
 - **Sửa** (`gallery.py`):
-  - `plate_colour` + `ink_mask`: một màu phủ ≥ 50 % khung logo là tấm nền; chỉ tô lại phần mực.
+  - `plate_colour` + `ink_mask`: tấm nền là một màu phủ ≥ 50 % ảnh, với điều kiện viền ngoài của logo là hình đặc (solidity ≥ 0,9) và có mực khác màu trên đó (≥ 2 %). Chỉ tô lại phần mực. Hai điều kiện sau thêm sau review 03: bản đầu nhận nhầm chữ đậm trên nền trong suốt (Arial Black "IBM", phủ 0,57–0,70) là tấm nền.
   - `visible_share`: bỏ màu nền nếu < 5 % điểm ảnh của logo khác nền ≥ 60 (thang 0–255).
-  - `solidity`: không tạo bản một màu nếu phần mực lấp > 0,7 bao lồi. Trên 20 file logo Bradford, chữ có solidity 0,14–0,56, huy hiệu 0,78–1,0; ngưỡng nằm giữa khoảng trống, nên dịch ±0,05 không đổi kết quả nào trên các file này.
-- **Test cơ chế:** `test_mono_of_artwork_on_a_plate_recolours_the_mark_not_the_plate`, `test_a_logo_invisible_on_a_background_is_not_rendered_there`, `test_no_single_ink_variant_of_a_solid_badge_silhouette`.
+  - `is_blob`: không tạo bản một màu khi phần mực là một khối liền (≥ 90 % trong một mảnh), không có lỗ thật (lỗ lớn nhất < 3 % diện tích) và gần lồi (solidity > 0,7).
+    - Ngưỡng solidity 0,7 đọc từ 20 file logo Bradford: chữ 0,14–0,56, huy hiệu 0,78–1,0. **Phía trên ngưỡng chỉ có một brand** (Paints & Lacquers), nên đây là số chẩn đoán, chưa phải số đã kiểm trên CLB khác.
+    - Điều kiện mảnh và lỗ thêm sau review 03, vì chữ đậm vượt 0,7 (Arial Black "B" 0,87). Lỗ: lòng chữ nhỏ nhất đo được là 6 % ("A" Arial Black); lỗ lớn nhất của huy hiệu Paints là 1,3 % (đốm sáng), nên 3 % nằm giữa.
+    - Còn sót: một chữ cái đơn không có lòng, nét rất đậm (Arial Black "H", "L") vẫn bị coi là khối. Hậu quả là thiếu bản một màu, không sinh ảnh trống.
+- **Test cơ chế:** `test_bold_lettering_is_not_taken_for_a_plate`, `test_blob_test_tells_bold_letters_from_a_speckled_badge`, `test_mono_of_artwork_on_a_plate_recolours_the_mark_not_the_plate`, `test_a_logo_invisible_on_a_background_is_not_rendered_there`, `test_no_single_ink_variant_of_a_solid_badge_silhouette`.
 - **Tác động [ĐO-DA]**, cùng crop, cùng cache embedding của crop:
 
   | Cấu hình (ngực/lưng) | Trước | Sau |
@@ -196,7 +199,9 @@ Tìm ra khi xem sheet duyệt gallery của artefact 3a.4 ([doc 13 §9](13-regis
   | SigLIP v1, `pose` prior mềm | 0,591 | 0,630 |
   | SigLIP v1, `open` | 0,479 | 0,529 |
 
-  Với SigLIP 2, thay đổi nhỏ hơn nhiễu (1 crop ở số headline), nên kết luận G0 không đổi. SigLIP v1 tăng 4–5 điểm: model yếu hơn bị ảnh trống kéo nhiều hơn. Đây là sửa lỗi đúng về cơ chế, không phải tối ưu số. Theo brand (`pose` prior mềm, mọi vị trí): Aon 0,03 → 0,06, ACS 0,73 → 0,77, KLG 0,88 → 0,90, Paints & Lacquers 0,89 → 0,85, Top Notch 0,93 → 0,90.
+  Sửa sau review 03 không đổi quyết định nào trên 20 file Bradford (cùng tấm nền, cùng file bị coi là khối), nên gallery và số trên giữ nguyên.
+
+  Với SigLIP 2, thay đổi nhỏ hơn nhiễu (141 → 142 trên 181 crop ở số headline), nên kết luận G0 không đổi. SigLIP v1 tăng 4–5 điểm: model yếu hơn bị ảnh trống kéo nhiều hơn. Đây là sửa lỗi đúng về cơ chế, không phải tối ưu số. Theo brand (`pose` prior mềm, mọi vị trí): Aon 0,03 → 0,06, ACS 0,73 → 0,77, KLG 0,88 → 0,90, Paints & Lacquers 0,89 → 0,85, Top Notch 0,93 → 0,90.
 
 ## 6. Vì sao chưa bán day-0, và con số thật có thể khác
 

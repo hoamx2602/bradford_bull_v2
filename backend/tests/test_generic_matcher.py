@@ -156,6 +156,39 @@ def test_mono_of_artwork_on_a_plate_recolours_the_mark_not_the_plate():
     assert G.mono_variants(Image.new("RGBA", (100, 40), (10, 10, 10, 255))) == []
 
 
+def test_bold_lettering_is_not_taken_for_a_plate():
+    # heavy word mark on a transparent background covering > 50 % of the image:
+    # the case review 03 found (Arial Black "IBM" etc.); its ink is the mark
+    logo = Image.new("RGBA", (100, 40), (0, 0, 0, 0))
+    d = ImageDraw.Draw(logo)
+    for x in (0, 36, 72):                                   # three fat letters
+        d.rectangle([x, 0, x + 27, 39], fill=(200, 20, 20, 255))
+        d.rectangle([x + 10, 8, x + 17, 31], fill=(0, 0, 0, 0))          # counters
+    d.ellipse([30, 30, 36, 36], fill=(20, 60, 220, 255))     # a small second colour
+    assert G.plate_colour(logo) is None
+    assert G.mono_variants(logo)
+    # the same red as one solid block is still one ink, not a plate with ink on it
+    assert G.plate_colour(Image.new("RGBA", (100, 40), (200, 20, 20, 255))) is None
+
+
+def test_blob_test_tells_bold_letters_from_a_speckled_badge():
+    # bold "O": nearly convex, one piece, but a counter -> lettering
+    o = np.zeros((100, 80), bool)
+    o[5:95, 5:75] = True
+    o[40:60, 32:48] = False                                 # counter, 5 % of the letter
+    # badge disc with small speckle (highlights made transparent)
+    yy, xx = np.mgrid[:100, :100]
+    disc = (yy - 50) ** 2 + (xx - 50) ** 2 < 45 ** 2
+    for y, x in ((30, 30), (60, 40), (45, 70)):
+        disc[y:y + 4, x:x + 4] = False
+    # bold block letters side by side: several pieces
+    bars = np.zeros((40, 100), bool)
+    for x in (0, 36, 72):
+        bars[:, x:x + 28] = True
+    assert not G.is_blob(o) and not G.is_blob(bars)
+    assert G.is_blob(disc)
+
+
 def test_no_single_ink_variant_of_a_solid_badge_silhouette():
     badge = Image.new("RGBA", (80, 80), (0, 0, 0, 0))
     ImageDraw.Draw(badge).ellipse([4, 4, 75, 75], fill=(20, 30, 90, 255))

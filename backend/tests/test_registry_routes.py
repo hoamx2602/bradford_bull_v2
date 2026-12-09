@@ -139,3 +139,40 @@ def test_upload_builds_artefacts_and_they_can_be_rebuilt(client):
     assert client.post("/api/registry/clubs/artefact_rhinos/artefacts").status_code == 202
     assert client.get("/api/registry/clubs/artefact_rhinos/artefacts").json()["status"] == "ready"
     assert client.get("/api/registry/clubs/nobody/artefacts").status_code == 404
+
+
+def test_a_second_build_request_does_not_start_a_second_build(client, monkeypatch):
+    from app.api import routes_registry as rr
+
+    started = []
+    monkeypatch.setattr(rr, "_build", lambda entry: started.append(entry))   # never finishes
+    entry = rr.current_registry(next(rr.get_session())).club_entry("bradford_bulls")
+    assert rr._claim(entry)                       # a build is already running
+    try:
+        r = client.post("/api/registry/clubs/bradford_bulls/artefacts")
+        assert r.status_code == 202 and r.json()["status"] == "building"
+        assert started == []
+        assert client.get("/api/registry/clubs/bradford_bulls/artefacts").json()["status"] == "building"
+    finally:
+        rr._BUILDING.discard(rr._artefact_dir(entry))
+
+
+def test_a_failed_build_is_reported_and_a_rebuild_clears_it(client, monkeypatch):
+    from app.api import routes_registry as rr
+    from app.generic import artefacts as art
+
+    club = yaml.safe_load(yaml.safe_dump(CLUB))
+    club["club"], club["valid_from"] = "failing_rhinos", "2026-05-01"
+    club["brands"]["acme"]["logos"] = ["logos/acme_mark.png"]
+    real = art.build_artefacts
+
+    def boom(*a, **k):
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(rr.artefacts, "build_artefacts", boom)
+    assert _post(client, _zip(club, extra={"logos/acme_mark.png": _logo_png()})).status_code == 201
+    st = client.get("/api/registry/clubs/failing_rhinos/artefacts").json()
+    assert st["status"] == "failed" and "disk full" in st["error"]
+    monkeypatch.setattr(rr.artefacts, "build_artefacts", real)
+    client.post("/api/registry/clubs/failing_rhinos/artefacts")
+    st = client.get("/api/registry/clubs/failing_rhinos/artefacts").json()
+    assert st["status"] == "ready", st

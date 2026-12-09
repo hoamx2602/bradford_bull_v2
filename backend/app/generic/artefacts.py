@@ -136,9 +136,14 @@ def build_artefacts(entry: Entry, out_dir: Path, settings, brands: list[str] | N
                      "perSize": settings.generic_gallery_per_size,
                      "mono": settings.generic_gallery_mono,
                      "motion": settings.generic_gallery_motion,
-                     "cast": settings.generic_gallery_cast},
+                     "cast": settings.generic_gallery_cast,
+                     "minVisible": settings.generic_gallery_min_visible,
+                     "monoMaxSolidity": settings.generic_gallery_mono_max_solidity},
     }
-    (out_dir / "summary.json").write_text(json.dumps(summary, indent=1))
+    # summary.json marks the build complete: write it last, atomically
+    tmp = out_dir / "summary.json.tmp"
+    tmp.write_text(json.dumps(summary, indent=1))
+    tmp.replace(out_dir / "summary.json")
     log.info("artefacts %s@%s: %d brands, %d renders", summary["club"], summary["validFrom"],
              len(gal.renders), sum(summary["renders"].values()))
     return summary
