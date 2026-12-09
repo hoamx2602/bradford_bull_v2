@@ -62,7 +62,7 @@ def main() -> int:
                      "fold_shade": s.generic_synth_fold_shade,
                      "print_visible": s.generic_synth_print_visible,
                      "views_per_size": s.generic_synth_views_per_size,
-                     "sizes_px": s.generic_gallery_sizes_px}}, indent=1))
+                     "sizes_px": s.generic_synth_sizes_px}}, indent=1))
     print(f"wrote {args.out}")
     return 0
 

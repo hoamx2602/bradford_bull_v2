@@ -152,3 +152,27 @@ def test_views_are_balanced_across_kits_not_patches():
     out = K.views(_logo(fill=(200, 30, 30, 255)), [white, black], [24], per_size=40, seed=1, settings=s)
     light = sum(np.median(np.asarray(v.convert("L"))) > 100 for v in out)
     assert 0.3 < light / len(out) < 0.7
+
+
+def test_club_views_use_the_synthetic_size_list_not_the_gallery_one(tmp_path, monkeypatch):
+    # the synthetic views have their own sizes (no 16 px, a close-up size);
+    # the matcher gallery keeps generic_gallery_sizes_px
+    from app.generic.registry.loader import Entry
+    from app.generic.registry.schema import ClubPack
+
+    (tmp_path / "kits").mkdir()
+    (tmp_path / "logos").mkdir()
+    _kit_picture().save(tmp_path / "kits/home.png")
+    _logo().save(tmp_path / "logos/acme.png")
+    pack = ClubPack.model_validate({
+        "club": "tiny", "name": "Tiny", "league": "super_league", "season": "2026",
+        "valid_from": "2026-01-01", "placements_source": "club_confirmed",
+        "kits": {"home": {"images": [{"file": "kits/home.png", "views": ["front", "back"]}]}},
+        "brands": {"acme": {"name": "Acme", "logos": ["logos/acme.png"], "slots": {"home": ["chest_main"]}}}})
+    s = get_settings().model_copy(update={"generic_synth_sizes_px": [40, 128],
+                                          "generic_gallery_sizes_px": [16], "generic_synth_views_per_size": 1})
+    seen = []
+    real_view = K.crop_view
+    monkeypatch.setattr(K, "crop_view", lambda smp, size, *a: seen.append(size) or real_view(smp, size, *a))
+    out, _ = K.club_kit_views(Entry(pack, tmp_path / "club.yaml"), ["acme"], s)
+    assert seen == [40, 128] and len(out["acme"]) == 2

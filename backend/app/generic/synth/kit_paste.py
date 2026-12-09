@@ -301,7 +301,7 @@ def club_kit_views(entry: Entry, brands: list[str], settings, kits: list[str] | 
         brand = pack.brands.get(key)
         files = [f for f in (brand.logos if brand else []) if not image_problem(base / f)]
         ims = [im for i, f in enumerate(files)
-               for im in views(G.load_logo(base / f), fabrics, settings.generic_gallery_sizes_px,
+               for im in views(G.load_logo(base / f), fabrics, settings.generic_synth_sizes_px,
                                settings.generic_synth_views_per_size, seed=seed + i,
                                settings=settings)]
         if ims:

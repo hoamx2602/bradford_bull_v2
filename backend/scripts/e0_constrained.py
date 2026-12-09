@@ -220,7 +220,7 @@ def main() -> int:
                                              s.generic_synth_fold_shade, s.generic_synth_print_visible,
                                              s.generic_synth_views_per_size, s.generic_crop_pad, args.kit,
                                              s.generic_synth_logo_width, s.generic_synth_patches_per_picture,
-                                             s.generic_synth_fabric_colour_tol, kit_digest]
+                                             s.generic_synth_fabric_colour_tol, s.generic_synth_sizes_px, kit_digest]
                                             ).encode()).hexdigest()[:8]
         embs = {}
         for gname in ("plain", "broadcast", "kitpaste"):

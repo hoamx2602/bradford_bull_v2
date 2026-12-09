@@ -441,8 +441,12 @@ class Settings(BaseSettings):
     # Print the logo file as is only when this share of it stands out from the
     # fabric; otherwise the single-ink variant that contrasts most.
     generic_synth_print_visible: float = Field(default=0.6, ge=0, le=1)
-    # Kit-pasted views per logo file and gallery size (random fabric patch each).
+    # Kit-pasted views per logo file and size (random fabric patch each). Sizes
+    # are the logo's short side in px, apart from the matcher gallery's: no
+    # 16 px (no real crop that small in E0, smallest 10 % about 25 px) and a
+    # 128 px close-up size (real crops up to about 160 px).
     generic_synth_views_per_size: int = Field(default=8, ge=1)
+    generic_synth_sizes_px: list[int] = [24, 32, 48, 64, 96, 128]
     # Logo width as a share of the fabric patch (min, max); plain fabric windows
     # taken per kit picture; colour spread (0-255) allowed inside one window.
     generic_synth_logo_width: list[float] = [0.4, 0.75]

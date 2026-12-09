@@ -19,7 +19,7 @@
 | Test cơ chế | `backend/tests/test_generic_synth.py` (14 test, ảnh tổng hợp) |
 | Tạo mẫu + sheet so sánh | `backend/scripts/synth_kit_paste.py` → `DATA_ROOT/results/synth_kit_2026-12-09/` (`samples/`, `compare.jpg`, `summary.json`) |
 | Đo | `scripts/e0_constrained.py --galleries broadcast kitpaste broadcast+kitpaste` → `DATA_ROOT/results/synth_kit_2026-12-09/e0/` (`report_views8.json`, `report_views21.json`) |
-| Tham số | `GENERIC_SYNTH_BEND_MAX`, `_FOLD_AMP`, `_FOLD_SHADE`, `_PRINT_VISIBLE`, `_VIEWS_PER_SIZE`, `_LOGO_WIDTH`, `_PATCHES_PER_PICTURE`, `_FABRIC_COLOUR_TOL` |
+| Tham số | `GENERIC_SYNTH_SIZES_PX`, `GENERIC_SYNTH_BEND_MAX`, `_FOLD_AMP`, `_FOLD_SHADE`, `_PRINT_VISIBLE`, `_VIEWS_PER_SIZE`, `_LOGO_WIDTH`, `_PATCHES_PER_PICTURE`, `_FABRIC_COLOUR_TOL` |
 
 Phần camera (phối cảnh, nhoè, ám màu, thu nhỏ, JPEG) dùng chung `gallery.camera`, tách từ `gallery.render`. Output của gallery cũ không đổi: cùng hash trên mẫu cố định, E0 cho đúng số cũ (0,6192 / 0,7845).
 
@@ -49,8 +49,10 @@ Giao thức E0, cùng 717 crop (347 crop có vùng pose), SigLIP 2 không train.
 | Gallery | Mẫu / file / cỡ | `open`, có artwork | `pose`+prior mềm, ngực/lưng |
 |---|---|---|---|
 | broadcast (hiện tại) | 7 màu × 3 + bản một màu | 0,62 (0,50–0,69) | **0,78 (0,61–0,84)** |
-| kitpaste, code hiện tại | 8 | 0,56 (0,48–0,63) | 0,62 (0,57–0,66) |
-| broadcast + kitpaste, code hiện tại | 8 | 0,61 (0,52–0,67) | 0,74 (0,60–0,77) |
+| kitpaste, cỡ 24–128 px (code hiện tại) | 8 | 0,47 (0,36–0,56) | 0,64 (0,54–0,69) |
+| broadcast + kitpaste, cỡ 24–128 px (code hiện tại) | 8 | 0,60 (0,48–0,67) | 0,78 (0,61–0,83) |
+| kitpaste, cỡ 16–96 px, sau review 04 | 8 | 0,56 (0,48–0,63) | 0,62 (0,57–0,66) |
+| broadcast + kitpaste, cỡ 16–96 px, sau review 04 | 8 | 0,61 (0,52–0,67) | 0,74 (0,60–0,77) |
 | kitpaste, trước review 04 | 21 | 0,56 (0,49–0,63) | 0,62 (0,56–0,68) |
 | broadcast + kitpaste, trước review 04 | 21 | 0,59 (0,50–0,65) | 0,68 (0,58–0,70) |
 
@@ -59,7 +61,12 @@ Giao thức E0, cùng 717 crop (347 crop có vùng pose), SigLIP 2 không train.
   - Kết luận chắc chắn được là kitpaste **không tốt hơn**. "Kém hơn" mới là xu hướng: bốn lần đo cùng chiều, có cơ chế đo được ở §4.
 - **Số mẫu:** 21 mẫu cho kết quả gộp thấp hơn 8 mẫu (0,68 so với 0,73–0,74). Nhưng chỉ có 2 điểm đo và CI chồng nhau, nên chưa đủ để nói "càng nhiều càng kém".
 - **Cấu hình được chốt sau khi xem số trên chính 5 clip này.** Lần chạy đầu có 2/3 số mẫu nằm trên vải đen của kit khách (24 cửa sổ so với 12), cho `kitpaste` ngực/lưng 0,65. Sau đó mới đổi sang dùng vải của đúng kit đang mặc và rút mẫu cân bằng theo kit.
-- Hàng "code hiện tại" đo lại sau các sửa của review 04 (bóng nếp theo độ nghiêng, sàn độ sáng, kẹp hình trụ). Số gần như không đổi.
+- **Bảng cỡ riêng cho mẫu giả (2026-12-09):** bỏ 16 px, thêm 128 px. Lý do: trong 741 crop thật của E0, không logo nào có cạnh ngắn ≤ 16 px. 10 % nhỏ nhất khoảng 25 px, trung vị 36 px, lớn nhất 162 px. Phân bố này chỉ gồm logo mà model cũ detect được trên 5 clip, nên có thể thiếu cảnh cận.
+  - Làm tham chiếu cho matcher, `kitpaste` một mình **kém đi rõ** ở `open`: 0,47, hiệu theo cặp so với broadcast −0,15, CI [−0,19; −0,10]. Hub chuyển từ Fairway sang Cedar Court (242 lỗi).
+  - Đúng như review 04 đã thấy khi bỏ 16/24 px: hub do nền chung gây ra, bỏ cỡ nào thì hub chỉ chuyển sang brand khác.
+  - Gộp với broadcast thì ngực/lưng bằng broadcast một mình (0,78): mẫu giả không thêm, cũng không bớt.
+  - Bảng cỡ này được giữ, vì mục đích của mẫu giả là dữ liệu train (§5), không phải tham chiếu cho matcher. Cỡ phải bám thực tế, không chọn theo số của matcher.
+- Hàng "sau review 04" đo lại sau các sửa của review 04 (bóng nếp theo độ nghiêng, sàn độ sáng, kẹp hình trụ). Số gần như không đổi.
 
 ## 4. Vì sao không tốt hơn: hub
 
@@ -74,6 +81,7 @@ Giao thức E0, cùng 717 crop (347 crop có vùng pose), SigLIP 2 không train.
 ## 5. Phạm vi và việc tiếp
 
 Chưa kiểm:
+- Phân bố cỡ hợp lý: cỡ pixel = độ lớn cầu thủ trong khung hình (camera, đo được bằng pose trên footage đầy đủ, không cần nhãn) × tỉ lệ logo trên thân áo theo slot (ảnh kit, `club.yaml`, `max_area_cm2` của League Pack). Bảng 24–128 px chia đều hiện tại chỉ là tạm. Hiện mọi brand nhận cùng dãy cỡ, trong khi logo cổ áo (48 cm²) nhỏ hơn logo ngực chính (300 cm²) khoảng 2,5 lần trong cùng một frame.
 - Độ nhạy của ngưỡng chọn mực 0,6. Trong `compare.jpg`, EM Workwear và Paints & Lacquers giả lập trông khác hẳn bản in thật.
 - Ablation từng thành phần (tắt cong, tắt nếp, thay vải thật bằng nền phẳng), và khoảng cách miền giữa crop giả và crop thật, đo không cần nhãn.
 - Logo nằm trên dải màu của kit (Romantica trên sọc vàng, MNA trên chevron). Cửa sổ vải trơn không có những vùng này.
