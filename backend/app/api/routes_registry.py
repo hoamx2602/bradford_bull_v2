@@ -103,6 +103,9 @@ def upload_club_pack(file: UploadFile = File(...), session: Session = Depends(ge
                                                           "issues": _issues(issues)})
         final_key = f"registry/{pack.league}/{pack.club}/{pack.valid_from.isoformat()}"
         final = storage.local_path(final_key)
+        root = storage.local_path("registry").resolve()
+        if not final.resolve().is_relative_to(root):      # ids are validated; belt and braces
+            raise HTTPException(status_code=400, detail="league/club id không hợp lệ")
         if final.exists():              # left by an upload that failed before its DB row
             shutil.rmtree(final)
         final.parent.mkdir(parents=True, exist_ok=True)

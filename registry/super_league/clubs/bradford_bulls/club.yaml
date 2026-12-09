@@ -8,7 +8,7 @@ club: bradford_bulls
 name: Bradford Bulls
 league: super_league
 season: "2025-26"
-valid_from: 2025-01-01
+valid_from: 2025-01-01             # season start; the kit launch date is not known
 placements_source: kit_image
 kits:
   home:
@@ -21,8 +21,8 @@ extra_slots:
   # Both sock logos sit outside the league drawing (which allows one rear sock patch).
   # Which pair on the sheet is front and which is back is not readable from it;
   # the customer's Location sheet calls Ellgren "Socks front", EM "Socks back".
-  sock_upper: {garment: socks, side: both, anchors: [sock-l, sock-r], note: "EM laurel, upper calf"}
-  sock_lower: {garment: socks, side: both, anchors: [sock-l, sock-r], kind: manufacturer, note: "Ellgren, above the boot"}
+  sock_upper: {garment: socks, side: both, anchors: {front: [sock-l, sock-r], back: [sock-l, sock-r]}, note: "EM laurel, upper calf"}
+  sock_lower: {garment: socks, side: both, anchors: {front: [sock-l, sock-r], back: [sock-l, sock-r]}, kind: manufacturer, note: "Ellgren, above the boot"}
 brands:
   top_notch:
     name: Top Notch

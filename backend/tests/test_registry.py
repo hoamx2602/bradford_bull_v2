@@ -5,6 +5,7 @@ data-entry mistake, and checks the rule that catches it fires (and only that one
 """
 from __future__ import annotations
 
+import hashlib
 from datetime import date
 from pathlib import Path
 
@@ -22,15 +23,16 @@ LEAGUE = {
     "valid_from": "2026-01-01", "source": "synthetic", "max_kits": 2,
     "group_limits": {"collar": 1},
     "slots": {
-        "chest_main": {"garment": "shirt", "side": "front", "anchors": ["chest-center"],
+        "chest_main": {"garment": "shirt", "side": "front", "anchors": {"front": ["chest-center"]},
                        "max_area_cm2": 300},
-        "back_upper": {"garment": "shirt", "side": "back", "anchors": ["back-top"],
+        "back_upper": {"garment": "shirt", "side": "back", "anchors": {"back": ["back-top"]},
                        "max_area_cm2": 160},
-        "collar_back": {"garment": "shirt", "side": "back", "anchors": ["back-top"],
+        "collar_back": {"garment": "shirt", "side": "back", "anchors": {"back": ["back-top"]},
                         "group": "collar", "max_area_cm2": 48},
-        "collar_front_l": {"garment": "shirt", "side": "front", "anchors": ["chest-l"],
+        "collar_front_l": {"garment": "shirt", "side": "front", "anchors": {"front": ["chest-r"]},
                            "group": "collar", "max_area_cm2": 48},
-        "sleeve_r": {"garment": "shirt", "side": "both", "anchors": ["sleeve-r"],
+        "sleeve_r": {"garment": "shirt", "side": "both",
+                     "anchors": {"front": ["sleeve-l"], "back": ["sleeve-r"]},
                      "kind": "league_badge", "max_area_cm2": 106},
     },
     "mandatory": [{"slot": "sleeve_r", "brand": "league_badge_x"}],
@@ -58,8 +60,10 @@ def _club(**over) -> dict:
 
 
 def _png(path: Path) -> None:
+    """A tiny valid image, distinct per file name (identical files = one sponsor)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    Image.new("RGB", (8, 8), (200, 30, 30)).save(path)
+    h = hashlib.sha1(str(path).encode()).digest()
+    Image.new("RGB", (8, 8), (h[0], h[1], h[2])).save(path)
 
 
 def _tree(root: Path, club: dict | None = None, league: dict | None = None,
@@ -149,8 +153,8 @@ def test_group_limit(tmp_path):
 
 def test_extra_slot_declared_is_a_warning_shadowing_is_an_error(tmp_path):
     club = _club(extra_slots={
-        "sock_front": {"garment": "socks", "side": "front", "anchors": ["sock-l"]},
-        "chest_main": {"garment": "shirt", "side": "front", "anchors": ["chest-center"]},
+        "sock_front": {"garment": "socks", "side": "front", "anchors": {"front": ["sock-l"]}},
+        "chest_main": {"garment": "shirt", "side": "front", "anchors": {"front": ["chest-center"]}},
     })
     club["brands"]["zeta"]["slots"]["home"].append("sock_front")
     codes = _codes(_tree(tmp_path, club))
@@ -160,7 +164,7 @@ def test_extra_slot_declared_is_a_warning_shadowing_is_an_error(tmp_path):
 
 def test_unknown_anchor_in_league(tmp_path):
     league = yaml.safe_load(yaml.safe_dump(LEAGUE))
-    league["slots"]["chest_main"]["anchors"] = ["belly-button"]
+    league["slots"]["chest_main"]["anchors"] = {"front": ["belly-button"]}
     assert ("error", "anchor_unknown") in _codes(_tree(tmp_path, league=league))
 
 
@@ -266,3 +270,93 @@ def test_shipped_registry_is_structurally_valid():
     placed = set(reg.candidates("bradford_bulls", "home")) | set(
         reg.candidates("bradford_bulls", "away"))
     assert {normalize_class(c) for c in RFDETR_CLASS_NAMES} <= placed
+
+
+# ── review-01 fixes (bradford_bulls_research/notes/2026-12-09_review-01-registry-3a.md) ──
+def test_anchor_written_on_the_wearer_side_is_caught(tmp_path):
+    # wearer-right slot seen from the front is the VIEWER's left zone
+    league = yaml.safe_load(yaml.safe_dump(LEAGUE))
+    league["slots"]["sleeve_r"]["anchors"] = {"front": ["sleeve-r"], "back": ["sleeve-r"]}
+    assert ("error", "anchor_side_mismatch") in _codes(_tree(tmp_path, league=league))
+
+
+def test_anchor_view_must_match_slot_side():
+    from app.generic.registry.schema import Slot
+
+    with pytest.raises(ValueError):
+        Slot.model_validate({"garment": "shirt", "side": "front", "anchors": {"back": ["back-top"]}})
+
+
+@pytest.mark.parametrize("field,value", [("club", "../../escaped"), ("club", "Alpha FC"),
+                                         ("league", "a/b")])
+def test_ids_that_could_escape_a_path_are_parse_errors(tmp_path, field, value):
+    reg = load_registry(_tree(tmp_path, _club(**{field: value})))
+    assert reg.load_errors
+
+
+@pytest.mark.parametrize("path", ["../shared/acme.png", "/etc/acme.png", "C:\\\\logos\\\\a.png"])
+def test_files_outside_the_pack_are_parse_errors(tmp_path, path):
+    club = _club()
+    club["brands"]["acme"]["logos"] = [path]
+    assert load_registry(_tree(tmp_path, club)).load_errors
+
+
+def test_club_checked_against_a_regulation_that_starts_mid_season(tmp_path):
+    root = _tree(tmp_path)
+    later = yaml.safe_load(yaml.safe_dump(LEAGUE))
+    later["valid_from"] = "2026-06-01"
+    later["mandatory"].append({"slot": "back_upper", "brand": "league_partner"})
+    (root / "test_league" / "league-2026-06.yaml").write_text(yaml.safe_dump(later))
+    issues = validate_registry(load_registry(root))
+    hit = [i for i in issues if i.code == "mandatory_slot_taken"]
+    assert hit and "@2026-06-01" in hit[0].where       # zeta's back_upper became illegal
+
+
+def test_same_sponsor_under_two_keys_is_caught(tmp_path):
+    club = _club()
+    club["brands"]["acme_two"] = {"name": "Acme", "logos": ["logos/acme.png"],
+                                  "slots": {"away": ["back_upper"]}}
+    codes = _codes(_tree(tmp_path, club))
+    assert ("error", "brand_duplicate") in codes and ("warning", "brand_same_name") in codes
+
+
+def test_fixture_id_duplicated_across_packs(tmp_path):
+    fx = {"league": "test_league", "season": "2026", "fixtures": [
+        {"id": "r1", "date": "2026-02-01", "league": "test_league",
+         "home": {"club": "alpha", "kit": "home"}, "away": {"club": "alpha", "kit": "away"}}]}
+    root = _tree(tmp_path, fixtures=fx)
+    (root / "test_league/fixtures/2026-cup.yaml").write_text(yaml.safe_dump(fx))
+    issues = validate_registry(load_registry(root))
+    assert any(i.code == "fixture_duplicate" and i.where == "fixtures" for i in issues)
+
+
+def test_yml_extension_is_read(tmp_path):
+    root = _tree(tmp_path)
+    cdir = root / "test_league/clubs/alpha"
+    (cdir / "club.yaml").rename(cdir / "club.yml")
+    assert load_registry(root).club("alpha") is not None
+
+
+def test_remaining_codes(tmp_path):
+    club = _club()
+    club["brands"]["lonely"] = {"name": "Lonely", "logos": ["logos/zeta.png"], "slots": {}}
+    club["brands"]["acme"]["kind"] = "manufacturer"                       # on a sponsor slot
+    club["kits"]["third"] = {"images": [{"file": "kits/missing.png", "views": ["front", "back"]}]}
+    fx = {"league": "test_league", "season": "2026", "fixtures": [
+        {"id": "r9", "date": "2026-02-01", "league": "other_league",
+         "home": {"club": "alpha", "kit": "home"}, "away": {"club": "alpha", "kit": "away"}}]}
+    codes = _codes(_tree(tmp_path, club, fixtures=fx))
+    for code in ("brand_unplaced", "kind_mismatch", "too_many_kits", "league_mismatch"):
+        assert ("warning", code) in codes, code
+    assert ("error", "kit_image_bad") in codes
+
+
+def test_every_validator_code_has_a_test():
+    import re
+
+    src = Path(__file__).parents[1] / "app" / "generic" / "registry" / "validator.py"
+    codes = set(re.findall(r'"([a-z_]+)"', src.read_text())) & set(
+        re.findall(r'(?:_err|_warn|level)\("([a-z_]+)"', src.read_text())
+        + re.findall(r'"(kit_image_bad|logo_bad)"', src.read_text()))
+    tests = "".join(p.read_text() for p in Path(__file__).parent.glob("test_registry*.py"))
+    assert codes and not {c for c in codes if f'"{c}"' not in tests}

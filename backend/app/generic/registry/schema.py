@@ -10,24 +10,41 @@ mid-season kit or sponsor change is a new version, not an edit of the old one:
 - FixturePack: which kit each team wears in each match.
 
 Conventions:
-- left/right are the WEARER's (pose keypoints use the same, see
-  pipeline/bodyzones.ZONES), not the viewer's;
-- file paths are relative to the YAML file that names them;
+- slot ids name the WEARER's side (`chest_upper_r` = on the wearer's right);
+- pose zones (pipeline/bodyzones.ZONES) are VIEWER-sided ("-l" = smaller image
+  x), so a slot lists its anchors per view: a wearer-right slot is a "-l" zone
+  seen from the front and a "-r" zone seen from the back;
+- ids (league, club, kit, brand, slot, fixture) are lowercase `[a-z0-9_-]`:
+  they become storage paths and DB keys;
+- file paths are relative to the YAML file that names them and stay inside
+  its folder (no absolute path, no `..`);
 - unknown fields are rejected (`extra="forbid"`), so a typo in a pack is an
   error, not a silently ignored key.
 """
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal
+from pathlib import PurePosixPath
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 Garment = Literal["shirt", "shorts", "socks"]
 View = Literal["front", "back"]
 SlotKind = Literal["sponsor", "league_badge", "club_badge", "manufacturer", "charity"]
 BrandKind = Literal["sponsor", "club_badge", "manufacturer", "charity"]
 PlacementSource = Literal["kit_image", "club_confirmed"]
+Id = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]*$", max_length=64)]
+
+
+def _inside(path: str) -> str:
+    p = PurePosixPath(path)
+    if not path or p.is_absolute() or ".." in p.parts or "\\" in path or ":" in path:
+        raise ValueError(f"'{path}' phải là đường dẫn tương đối nằm trong thư mục pack")
+    return path
+
+
+RelPath = Annotated[str, AfterValidator(_inside)]
 
 
 class _Strict(BaseModel):
@@ -39,39 +56,53 @@ class Slot(_Strict):
 
     garment: Garment
     side: Literal["front", "back", "both"]
-    # Pose zones (pipeline/bodyzones.ZONE_IDS) where a logo in this slot appears;
-    # the slot lookup of design/05 K1 runs through these.
-    anchors: list[str] = Field(min_length=1)
+    # Pose zones (pipeline/bodyzones.ZONE_IDS, viewer-sided) where a logo in this
+    # slot appears, per view of the player; the slot lookup of design/05 K1 runs
+    # through these.
+    anchors: dict[View, list[str]]
     kind: SlotKind = "sponsor"
     max_area_cm2: float | None = Field(default=None, gt=0)
     # Slots that share a limit (e.g. "up to 3 collar patches") name one group.
-    group: str | None = None
+    group: Id | None = None
     note: str = ""
+
+    @model_validator(mode="after")
+    def _views_match_side(self) -> Slot:
+        if not any(self.anchors.values()):
+            raise ValueError("slot cần ít nhất một anchor")
+        allowed = {"front": {"front"}, "back": {"back"}, "both": {"front", "back"}}[self.side]
+        if extra := set(self.anchors) - allowed:
+            raise ValueError(f"slot side={self.side} không thể có anchor nhìn từ {sorted(extra)}")
+        return self
+
+    @property
+    def all_anchors(self) -> list[str]:
+        return [a for zs in self.anchors.values() for a in zs]
 
 
 class MandatoryLogo(_Strict):
     """A logo the league puts on every kit (e.g. the league sleeve patch)."""
 
-    slot: str
-    brand: str
+    slot: Id
+    brand: Id
     name: str = ""
-    logos: list[str] = []
+    logos: list[RelPath] = []
 
 
 class LeaguePack(_Strict):
-    league: str
+    league: Id
     season: str
     sport: Literal["rugby_league", "football"]
     valid_from: date
     source: str                      # the regulation document the slots come from
     max_kits: int | None = Field(default=None, ge=1)
-    slots: dict[str, Slot] = Field(min_length=1)
-    group_limits: dict[str, int] = {}
+    slots: dict[Id, Slot] = Field(min_length=1)
+    group_limits: dict[Id, int] = {}
     mandatory: list[MandatoryLogo] = []
 
 
 class KitImage(_Strict):
-    file: str
+    file: RelPath
     views: list[View] = Field(min_length=1)   # one composite picture may show both
 
 
@@ -83,36 +114,36 @@ class Kit(_Strict):
 class Brand(_Strict):
     name: str
     kind: BrandKind = "sponsor"
-    logos: list[str] = []            # every colour variant the club supplies
+    logos: list[RelPath] = []        # every colour variant the club supplies
     # kit id -> slot ids this brand occupies on that kit
-    slots: dict[str, list[str]] = {}
+    slots: dict[Id, list[Id]] = {}
 
 
 class ClubPack(_Strict):
-    club: str
+    club: Id
     name: str
-    league: str
+    league: Id
     season: str
     valid_from: date
     # Where the brand -> slot table came from: read off the kit pictures by us,
     # or confirmed by the club. Reports built on "kit_image" carry a warning.
     placements_source: PlacementSource = "kit_image"
-    kits: dict[str, Kit] = Field(min_length=1)
-    brands: dict[str, Brand] = {}
+    kits: dict[Id, Kit] = Field(min_length=1)
+    brands: dict[Id, Brand] = {}
     # Positions this club uses that the league regulation does not draw
     # (declared on purpose, unlike a misspelt slot id, which is an error).
-    extra_slots: dict[str, Slot] = {}
+    extra_slots: dict[Id, Slot] = {}
 
 
 class TeamKit(_Strict):
-    club: str
-    kit: str
+    club: Id
+    kit: Id
 
 
 class Fixture(_Strict):
-    id: str
+    id: Id
     date: date
-    league: str
+    league: Id
     home: TeamKit
     away: TeamKit
     referee_kit: str | None = None
@@ -120,6 +151,6 @@ class Fixture(_Strict):
 
 
 class FixturePack(_Strict):
-    league: str
+    league: Id
     season: str
     fixtures: list[Fixture] = []

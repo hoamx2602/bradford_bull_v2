@@ -120,10 +120,30 @@ class Registry:
         return [f for e in self.fixture_packs for f in e.pack.fixtures]
 
     # ── lookups ──────────────────────────────────────────────────────────
-    def slots_for(self, club: ClubPack) -> dict[str, Slot]:
-        """League slots of the club's league (as of the club pack) + its extra slots."""
-        league = self.league(club.league, club.valid_from)
+    def slots_for(self, club: ClubPack, on: date | None = None) -> dict[str, Slot]:
+        """League slots (regulation in force `on`, default the club version's
+        start) + the club's extra slots."""
+        league = self.league(club.league, on or club.valid_from)
         return {**(league.slots if league else {}), **club.extra_slots}
+
+    def club_span(self, entry: Entry) -> tuple[date, date | None]:
+        """[start, end) of a club version: until the club's next version, if any."""
+        start = entry.pack.valid_from
+        later = [e.pack.valid_from for e in self.clubs.get(entry.pack.club, [])
+                 if e.pack.valid_from > start]
+        return start, min(later) if later else None
+
+    def league_versions_between(self, league: str, start: date,
+                                end: date | None) -> list[LeaguePack]:
+        """League versions in force at some point of [start, end)."""
+        entries = self.leagues.get(league, [])
+        out = []
+        for i, e in enumerate(entries):
+            v_start = e.pack.valid_from
+            v_end = entries[i + 1].pack.valid_from if i + 1 < len(entries) else None
+            if (end is None or v_start < end) and (v_end is None or v_end > start):
+                out.append(e.pack)
+        return out
 
     def candidates(self, club_id: str, kit: str, slot: str | None = None,
                    on: date | None = None) -> dict[str, list[str]]:
@@ -147,16 +167,60 @@ class Registry:
             out = {b: [s for s in ss if s == slot] for b, ss in out.items() if slot in ss}
         return out
 
+    def regions_of(self, club_id: str, kit: str, brand: str,
+                   on: date | None = None) -> set[str]:
+        """Coarse regions where `brand` sits on that kit."""
+        club = self.club(club_id, on)
+        if club is None:
+            return set()
+        slots = self.slots_for(club, on)
+        return {coarse_region(slots[s]) for s in self.candidates(club_id, kit, on=on)
+                .get(brand, []) if s in slots}
+
+    def regions_for_zone(self, club_id: str, zone: str, on: date | None = None) -> set[str]:
+        """Coarse regions of every slot that lists pose `zone` as an anchor (any
+        view): what the pose step can say about a logo it placed on `zone`."""
+        club = self.club(club_id, on)
+        if club is None:
+            return set()
+        return {coarse_region(s) for s in self.slots_for(club, on).values()
+                if zone in s.all_anchors}
+
+    def region_candidates(self, club_id: str, kit: str, regions: set[str],
+                          on: date | None = None) -> dict[str, list[str]]:
+        """Candidates restricted to slots in the given coarse regions."""
+        club = self.club(club_id, on)
+        if club is None:
+            return {}
+        slots = self.slots_for(club, on)
+        out = {}
+        for b, ss in self.candidates(club_id, kit, on=on).items():
+            keep = [s for s in ss if s in slots and coarse_region(slots[s]) in regions]
+            if keep:
+                out[b] = keep
+        return out
+
     def match_candidates(self, fixture: Fixture) -> dict[str, dict[str, list[str]]]:
         """Per side ('home', 'away'): the candidate brands of the kit worn that day."""
         return {side: self.candidates(tk.club, tk.kit, on=fixture.date)
                 for side, tk in (("home", fixture.home), ("away", fixture.away))}
 
 
+def coarse_region(slot: Slot) -> str:
+    """Region a camera can tell apart without exact pose: shirt front, shirt
+    back, arms (shoulder + sleeve), shorts, socks. Doc 05 measured exact slots
+    from pose at 50-60 %; a coarse region is the realistic prior."""
+    if slot.garment != "shirt":
+        return slot.garment
+    if any(a.startswith(("shoulder", "sleeve")) for a in slot.all_anchors):
+        return "shirt_arm"
+    return "shirt_back" if slot.side == "back" else "shirt_front"
+
+
 _PATTERNS: tuple[tuple[str, type[BaseModel]], ...] = (
-    ("*/league*.yaml", LeaguePack),
-    ("*/clubs/*/club*.yaml", ClubPack),
-    ("*/fixtures/*.yaml", FixturePack),
+    ("*/league*.y*ml", LeaguePack),
+    ("*/clubs/*/club*.y*ml", ClubPack),
+    ("*/fixtures/*.y*ml", FixturePack),
 )
 
 

@@ -57,7 +57,7 @@ def unpack_zip(zip_path: Path, dest: Path, max_bytes: int, max_files: int) -> Pa
             target.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(i) as src, target.open("wb") as out:
                 out.write(src.read())
-    found = sorted(dest.rglob("club*.yaml"))
+    found = sorted(p for p in dest.rglob("club*") if p.suffix in (".yaml", ".yml"))
     if len(found) != 1:
         raise PackRejected(f"zip phải có đúng một club.yaml (thấy {len(found)})")
     return found[0]

@@ -6,7 +6,7 @@
 > - schema 3 loại pack;
 > - loader có version theo ngày hiệu lực;
 > - lookup tập brand ứng viên theo (CLB, kit, slot);
-> - validator 27 mã lỗi;
+> - validator 30 mã lỗi;
 > - API upload Club Pack (zip) và Fixture Pack (JSON);
 > - CLI `scripts/registry_validate.py`;
 > - pack thật cho Super League (từ quy định RFL 2025) và Bradford (đọc từ ảnh kit 2025/26).
@@ -49,7 +49,9 @@ registry/<league>/fixtures/*.yaml           FixturePack
 - **FixturePack:** mỗi trận ghi ngày, đội nhà và đội khách kèm kit mỗi đội mặc, kit trọng tài, video.
 
 Quy ước:
-- trái/phải là của **người mặc**, giống keypoint pose;
+- id slot ghi bên của **người mặc** (`chest_upper_r` = bên phải người mặc), còn pose zone (`bodyzones`) ghi bên của **người xem** (`-l` = x nhỏ trên ảnh). Vì vậy anchor khai báo **theo mặt nhìn**: `anchors: {front: [...], back: [...]}`. Slot bên phải người mặc là zone `-l` khi nhìn từ trước và `-r` khi nhìn từ sau. Validator báo `anchor_side_mismatch` khi ghi nhầm;
+- id (giải, CLB, kit, brand, slot, trận) chỉ gồm `[a-z0-9_-]`, vì chúng thành đường dẫn lưu và khoá DB;
+- đường dẫn file phải tương đối và nằm trong thư mục pack (không có `..`, không tuyệt đối);
 - đường dẫn file tính tương đối so với file YAML;
 - trường lạ bị từ chối (`extra="forbid"`), nên gõ sai tên trường là lỗi chứ không bị bỏ qua.
 
@@ -118,7 +120,7 @@ File rác của Finder (`__MACOSX`, `._*`, `.DS_Store`) được bỏ qua.
 - Mọi class của detector production đều có slot trên kit; test `test_shipped_registry_is_structurally_valid` giữ điều này.
 - Ellgren nằm ở 2 slot: ngực trên giữa và tất. Đây đúng là trường hợp "một brand ở ≥ 2 vị trí" của 05b K1.
 
-Kết quả `python scripts/registry_validate.py` ngày 2026-12-09 [ĐO-DA]: **2 lỗi, 7 cảnh báo**.
+Kết quả `python scripts/registry_validate.py` ngày 2026-12-09 [ĐO-DA]: **2 lỗi, 5 cảnh báo** (bản đầu của doc này ghi 7 cảnh báo; con số đó có trước khi gộp cảnh báo trùng theo kit, review 01 phát hiện).
 
 | Mức | Nội dung | Cần gì |
 |---|---|---|
@@ -164,13 +166,36 @@ Pack upload được lưu ở `STORAGE_DIR/registry/<league>/<club>/<valid_from>
 
 ## 7. Đã kiểm
 
-- **31 test** (`tests/test_registry.py`, `tests/test_registry_routes.py`):
-  - mỗi luật có một test dựng đúng một lỗi nhập liệu trên cây registry tổng hợp; một pack sạch không sinh issue nào;
-  - version theo ngày;
+- **Test** (`tests/test_registry*.py`, 52 test ngày 2026-12-09):
+  - mỗi mã trong 30 mã có ít nhất một test dựng đúng lỗi đó (`test_every_validator_code_has_a_test` giữ điều này); một pack sạch không sinh issue nào;
+  - version theo ngày; CLB được kiểm với **mọi** bản quy định giải có hiệu lực trong thời gian version CLB đó dùng (quy định mới giữa mùa có thể làm placement cũ thành sai);
   - lookup ứng viên, có và không có lọc theo slot;
   - round-trip YAML;
-  - upload hợp lệ, trùng version, có lỗi, zip-slip, không phải zip, fixture.
+  - upload hợp lệ, trùng version, có lỗi, zip-slip, id hoặc file trỏ ra ngoài pack, không phải zip, fixture.
+- **Mutation test trên pack Bradford thật** (`tests/test_registry_mutations.py`) [ĐO-DA]: 260 lỗi nhập liệu đơn lẻ, mỗi lỗi một bản sửa, chia 7 loại. Validator bắt **260/260**.
+
+  | Loại | Số mutation |
+  |---|---|
+  | gõ sai slot | 38 |
+  | gõ sai kit | 38 |
+  | hai brand cùng slot | 114 |
+  | thiếu ảnh mặt sau | 2 |
+  | một sponsor hai key | 16 |
+  | sponsor CLB ở slot bắt buộc của giải | 38 |
+  | anchor lật trái/phải | 14 |
+
+  **Điểm mù còn lại:** brand đặt nhầm vào một slot **có thật** mà còn trống (ví dụ ghi EM Workwear ở `sock_back` thay vì `sock_upper`; slot sai loại như `front_hem_r` thì chỉ ra cảnh báo `kind_mismatch`). Không luật nào bắt được lỗi này; chỉ CLB duyệt bảng (`placements_unconfirmed`) mới bắt được.
 - **Pack thật trong repo:** luôn phải qua mọi luật cấu trúc. Riêng thiếu artwork là thiếu dữ liệu, chỉ báo chứ không làm đỏ test.
+- **Review độc lập 01** (`bradford_bulls_research/notes/2026-12-09_review-01-registry-3a.md`) tìm ra 4 lỗi; cả 4 đã sửa, mỗi lỗi có test:
+  1. trái/phải của anchor ngược với `bodyzones`;
+  2. path traversal qua id CLB;
+  3. file logo nằm ngoài thư mục pack;
+  4. CLB chỉ được kiểm với quy định giải ở ngày bắt đầu, không kiểm các bản quy định ra sau đó.
+
+  Ba lỗi nhỏ cũng đã sửa:
+  - một sponsor dưới hai key: `brand_duplicate` theo nội dung file, `brand_same_name`;
+  - trùng mã trận giữa các pack;
+  - không đọc file `.yml`.
 - **Toàn bộ test suite pass;** ruff sạch.
 
 ## 8. Chưa kiểm hoặc chưa có
