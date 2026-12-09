@@ -78,27 +78,46 @@ def arm_mask(person: Person, shape: tuple[int, int], width_px: float,
 
 
 def detect_people(frame_bgr: np.ndarray, seg_model, pose_model, device: str, imgsz: int,
-                  conf: float) -> list[Person]:
-    """Persons with both a mask and a skeleton (one-to-one by box IoU, as the
-    body-seg engine pairs them); masks are returned at frame size."""
+                  conf: float, ignore_conf: float) -> tuple[list[Person], list[np.ndarray]]:
+    """Persons with both a mask (seg confidence >= `conf`) and a skeleton,
+    paired one-to-one by box IoU as the body-seg engine pairs them; and the
+    masks of persons seen but not usable: seg masks down to `ignore_conf`
+    without a confident pair, and skeleton boxes with no mask. Real logos on
+    those are unlabelled, so they become ignore regions."""
     import cv2
 
     from app.pipeline.bodyseg_yolo import _match_poses
 
     h, w = frame_bgr.shape[:2]
-    seg = seg_model.predict(frame_bgr, imgsz=imgsz, conf=conf, classes=[0], device=device,
+    seg = seg_model.predict(frame_bgr, imgsz=imgsz, conf=ignore_conf, classes=[0], device=device,
                             retina_masks=True, verbose=False)
-    pose = pose_model.predict(frame_bgr, imgsz=imgsz, conf=conf, device=device, verbose=False)
-    if not seg or seg[0].masks is None or not pose or pose[0].keypoints is None:
-        return []
-    masks = seg[0].masks.data.cpu().numpy()
-    seg_boxes = seg[0].boxes.xyxy.cpu().numpy()
-    kps = pose[0].keypoints.data.cpu().numpy()
-    pose_boxes = pose[0].boxes.xyxy.cpu().numpy()
-    out = []
-    for i, j in _match_poses(seg_boxes, pose_boxes).items():
-        m = masks[i] > 0.5
+    pose = pose_model.predict(frame_bgr, imgsz=imgsz, conf=ignore_conf, device=device, verbose=False)
+    has_seg = bool(seg) and seg[0].masks is not None
+    masks = seg[0].masks.data.cpu().numpy() if has_seg else np.zeros((0, h, w))
+    seg_boxes = seg[0].boxes.xyxy.cpu().numpy() if has_seg else np.zeros((0, 4))
+    seg_conf = seg[0].boxes.conf.cpu().numpy() if has_seg else np.zeros(0)
+    has_pose = bool(pose) and pose[0].keypoints is not None
+    kps = pose[0].keypoints.data.cpu().numpy() if has_pose else np.zeros((0, 17, 3))
+    pose_boxes = pose[0].boxes.xyxy.cpu().numpy() if has_pose else np.zeros((0, 4))
+    pose_conf = pose[0].boxes.conf.cpu().numpy() if has_pose else np.zeros(0)
+
+    def full(m: np.ndarray) -> np.ndarray:
+        m = m > 0.5
         if m.shape != (h, w):
             m = cv2.resize(m.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST).astype(bool)
-        out.append(Person(seg_boxes[i].astype(np.float32), kps[j].astype(np.float32), m))
-    return out
+        return m
+
+    pairs = _match_poses(seg_boxes, pose_boxes)
+    people, extra = [], []
+    for i in range(len(seg_boxes)):
+        j = pairs.get(i)
+        if j is not None and seg_conf[i] >= conf and pose_conf[j] >= conf:
+            people.append(Person(seg_boxes[i].astype(np.float32), kps[j].astype(np.float32), full(masks[i])))
+        else:
+            extra.append(full(masks[i]))
+    for j in set(range(len(pose_boxes))) - set(pairs.values()):
+        x0, y0, x1, y1 = np.round(pose_boxes[j]).astype(int)
+        m = np.zeros((h, w), bool)
+        m[max(0, y0):max(0, y1), max(0, x0):max(0, x1)] = True
+        extra.append(m)
+    return people, extra

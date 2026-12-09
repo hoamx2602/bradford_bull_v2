@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Synthetic frames (docs/design/16): a club's sponsor logos drawn onto the
-players of real broadcast frames, with COCO labels (positives + ignore regions),
+players of real broadcast frames, with COCO labels (positive boxes + ignore masks),
 review sheets and realism statistics against real crops.
 
-Writes OUT/images/*.jpg, OUT/annotations.json (COCO; ignore regions are
-iscrowd=1), OUT/review/ (frames with boxes, synthetic vs real crop sheet) and
-OUT/summary.json. No model is trained here.
+Writes OUT/images/*.jpg, OUT/ignore/*.png (ignore mask per image),
+OUT/annotations.json (COCO; ignore pieces are iscrowd=1 with RLE masks),
+OUT/review/ (frames with boxes and ignore tint, synthetic vs real crop sheet)
+and OUT/summary.json. No model is trained here.
 
 Usage (from backend/):
     python scripts/synth_frames.py                       # clips A D E G H, a frame every 2 s
@@ -27,13 +28,12 @@ from app.config import DATA_ROOT, REGISTRY_DIR, REPO_ROOT, get_settings, resolve
 from app.generic import gallery as G  # noqa: E402
 from app.generic.registry import load_registry  # noqa: E402
 from app.generic.registry.validator import image_problem  # noqa: E402
-from app.generic.synth import degrade, frame_render, people, realism  # noqa: E402
+from app.generic.synth import coco, degrade, frame_render, people, realism  # noqa: E402
 
 # The diagnosis clips (design/14). Clips C and F stay out: held back for evaluation.
 CLIPS = REPO_ROOT.parent / "bradford_bulls_deliverables" / "artifacts" / "client_verification_2026-10-28" / "clips"
 DEFAULT = ["clipA_196-222_logo_dense.mp4", "clipD_3674-3700_steady.mp4", "clipE_5185-5211_best.mp4",
            "clipG_sthelens_sFgakTDb1e0_191-217.mp4", "clipH_doncaster_gb2etlBnsFs_215-241.mp4"]
-MODEL_INPUT = 896          # RF-DETR resizes the frame's long side to this (review 05)
 
 
 def frames(path: Path, every_sec: float):
@@ -80,7 +80,6 @@ def main() -> int:
     slots = reg.slots_for(pack)
     logos = {k: [G.load_logo(base / f) for f in b.logos if not image_problem(base / f)]
              for k, b in pack.brands.items()}
-    bands = G.kit_colours([base / img.file for kit in pack.kits.values() for img in kit.images])
     seg = YOLO(resolve_weights(s.generic_synth_frame_seg_model))
     pose = YOLO(resolve_weights(s.generic_synth_frame_pose_model))
     dev = pick_device()
@@ -88,34 +87,41 @@ def main() -> int:
 
     (args.out / "images").mkdir(parents=True, exist_ok=True)
     (args.out / "review").mkdir(exist_ok=True)
+    (args.out / "ignore").mkdir(exist_ok=True)
     images, anns, crops, chains = [], [], [], Counter()
-    sizes, sizes_in, visible, slots_seen = [], [], [], Counter()
+    sizes, sizes_in, visible, slots_seen, weak = [], [], [], Counter(), 0
+    ignore_share = []
     for video in args.videos:
         for fno, bgr in frames(video, args.every_sec):
             if args.max_frames and len(images) >= args.max_frames:
                 break
-            ppl = people.detect_people(bgr, seg, pose, dev, s.generic_synth_frame_imgsz, s.generic_synth_frame_conf)
+            ppl, extra = people.detect_people(bgr, seg, pose, dev, s.generic_synth_frame_imgsz,
+                                              s.generic_synth_frame_conf, s.generic_synth_frame_ignore_conf)
             rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-            out, labels = frame_render.render_frame(rgb, ppl, pack, slots, args.kit, logos, bands, rng, s)
-            out, info = degrade.broadcast(out, rng, s)
+            r = frame_render.render_frame(rgb, ppl, extra, pack, slots, args.kit, logos, rng, s)
+            labels = [lb for lb in r.labels if lb.kind == "logo"]
+            weak += len(r.labels) - len(labels)
+            out, info = degrade.broadcast(r.frame, rng, s)
             chains[info["codec"]] += 1
             name = f"{video.stem.split('_')[0]}_{fno:05d}.jpg"
             Image.fromarray(out).save(args.out / "images" / name, quality=95)
+            Image.fromarray(r.ignore.astype(np.uint8) * 255).save(args.out / "ignore" / name.replace(".jpg", ".png"))
+            ignore_share.append(float(r.ignore.mean()))
             iid = len(images) + 1
             h, w = out.shape[:2]
             images.append({"id": iid, "file_name": name, "width": w, "height": h, "video": video.name,
-                           "frame": fno, "people": len(ppl), "chain": info})
+                           "frame": fno, "people": len(ppl), "unused_persons": len(extra), "chain": info})
+            for ig in coco.ignore_annotations(r.ignore):
+                anns.append({"id": len(anns) + 1, "image_id": iid, "category_id": 1, **ig})
             for lb in labels:
                 x0, y0, x1, y1 = lb.box
                 anns.append({"id": len(anns) + 1, "image_id": iid, "category_id": 1,
                              "bbox": [x0, y0, x1 - x0, y1 - y0], "area": (x1 - x0) * (y1 - y0),
-                             "iscrowd": int(lb.kind == "ignore"), "brand": lb.brand, "slot": lb.slot,
-                             "visible": round(lb.visible, 3)})
-                if lb.kind != "logo":
-                    continue
+                             "iscrowd": 0, "brand": lb.brand, "slot": lb.slot,
+                             "visible": round(lb.visible, 3), "ink": round(lb.ink, 1)})
                 short = min(x1 - x0, y1 - y0)
                 sizes.append(short)
-                sizes_in.append(short * MODEL_INPUT / max(w, h))
+                sizes_in.append(short * s.generic_synth_model_input_px / max(w, h))
                 visible.append(lb.visible)
                 slots_seen[lb.slot] += 1
                 m = 0.1 * max(x1 - x0, y1 - y0)
@@ -123,9 +129,9 @@ def main() -> int:
                 if min(c.shape[:2]) >= 6:
                     crops.append((short, c))
             if len(images) <= 8:
-                review(out, labels).save(args.out / "review" / f"frame_{name}", quality=90)
-            print(f"  {name}: {len(ppl)} people, {sum(lb.kind == 'logo' for lb in labels)} logos, "
-                  f"{sum(lb.kind == 'ignore' for lb in labels)} ignore")
+                review(out, labels, r.ignore).save(args.out / "review" / f"frame_{name}", quality=90)
+            print(f"  {name}: {len(ppl)} people (+{len(extra)} unused), {len(labels)} logos, "
+                  f"ignore {100 * r.ignore.mean():.1f} % of the frame")
     (args.out / "annotations.json").write_text(json.dumps(
         {"images": images, "annotations": anns, "categories": [{"id": 1, "name": "logo"}],
          "info": {"design": "docs/design/16", "club": args.club, "kit": args.kit, "seed": args.seed}}))
@@ -135,7 +141,10 @@ def main() -> int:
     sheet([c for _, c in crops], [c for _, c in real]).save(args.out / "review" / "compare.jpg", quality=90)
     pct = lambda a: [round(float(v), 1) for v in np.percentile(a, [10, 50, 90])] if len(a) else []  # noqa: E731
     summary = {
-        "frames": len(images), "logos": len(sizes), "ignore": sum(a["iscrowd"] for a in anns),
+        "frames": len(images), "logos": len(sizes), "weakPrintsIgnored": weak,
+        "ignorePieces": sum(a["iscrowd"] for a in anns),
+        "ignoreShareOfFrame": [round(float(v), 4) for v in np.percentile(ignore_share, [10, 50, 90])]
+        if ignore_share else [],
         "logoShortPx": pct(sizes), "logoShortPxAtModelInput": pct(sizes_in),
         "visible": pct(visible), "slots": dict(slots_seen), "chains": dict(chains),
         "realism": {"synthetic": realism.by_size(crops), "real": realism.by_size(real),
@@ -147,11 +156,14 @@ def main() -> int:
     return 0
 
 
-def review(frame: np.ndarray, labels) -> Image.Image:
-    im = Image.fromarray(frame)
+def review(frame: np.ndarray, labels, ignore: np.ndarray) -> Image.Image:
+    """Positives boxed green, the ignore mask tinted red."""
+    a = frame.astype(np.float32)
+    a[ignore] = 0.6 * a[ignore] + 0.4 * np.array([255, 0, 0])
+    im = Image.fromarray(a.astype(np.uint8))
     d = ImageDraw.Draw(im)
     for lb in labels:
-        d.rectangle(lb.box, outline=(0, 255, 0) if lb.kind == "logo" else (255, 60, 60), width=2)
+        d.rectangle(lb.box, outline=(0, 255, 0), width=2)
     return im
 
 

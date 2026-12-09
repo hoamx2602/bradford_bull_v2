@@ -7,12 +7,13 @@ import shutil
 
 import numpy as np
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from app.config import get_settings
 from app.generic.registry.schema import ClubPack, Slot
 from app.generic.synth import degrade as D
 from app.generic.synth import frame_render as F
+from app.generic.synth import printing as P
 from app.generic.synth.people import Person, torso
 
 SHIRT = (235, 235, 235)
@@ -61,15 +62,21 @@ def _logo() -> Image.Image:
 
 
 def _settings(**kw):
-    base = {"generic_synth_blank_share": 0.0, "generic_synth_band_share": 0.0,
-            "generic_synth_number_share": 0.0, "generic_synth_fold_shade": 0.0}
+    base = {"generic_synth_blank_share": 0.0, "generic_synth_number_share": 0.0,
+            "generic_synth_fold_shade": 0.0, "generic_synth_fake_erase_rate": 0.0,
+            "generic_synth_layout_shuffle": 0.0, "generic_synth_slot_jitter": 0.0,
+            "generic_synth_min_box_input_px": 4.0}
     return get_settings().model_copy(update={**base, **kw})
 
 
-def _render(people, frame, **kw):
+def _render(people, frame, extra=(), **kw):
     pack, slots = _pack()
-    return F.render_frame(frame, people, pack, slots, "home", {"acme": [_logo()], "collar": [_logo()]},
-                          [], np.random.default_rng(0), _settings(**kw))
+    return F.render_frame(frame, people, list(extra), pack, slots, "home",
+                          {"acme": [_logo()], "collar": [_logo()]}, np.random.default_rng(0), _settings(**kw))
+
+
+def _red(im):
+    return (im[..., 0] > 150) & (im[..., 1] < 80)
 
 
 def test_torso_facing_and_viewer_sided_quad():
@@ -84,74 +91,238 @@ def test_layout_uses_the_facing_and_puts_collar_patches_at_the_neckline():
     pack, slots = _pack()
     logos = {"acme": [_logo()], "collar": [_logo()]}
     rng = np.random.default_rng(0)
-    front = F.layout(pack, slots, "home", "front", logos, rng, _settings())
-    back = F.layout(pack, slots, "home", "back", logos, rng, _settings())
+    front = P.layout(pack, slots, "home", "front", logos, rng, _settings())
+    back = P.layout(pack, slots, "home", "back", logos, rng, _settings())
     assert [(s.brand, s.slot) for s in front] == [("acme", "chest_main")]
-    assert {s.slot: s.uv[1] for s in back} == {"back_upper": 0.18, "collar_back": F.COLLAR_V}
-    assert F.layout(pack, slots, "home", "front", {}, rng, _settings()) == []   # no artwork, no print
+    assert {s.slot: s.uv[1] for s in back} == {"back_upper": 0.18, "collar_back": P.COLLAR_V}
+    assert P.layout(pack, slots, "home", "front", {}, rng, _settings()) == []   # no artwork, no print
 
 
-def test_the_repaint_removes_a_real_print_from_the_shirt():
+def test_shuffled_layouts_deal_logos_to_other_shirt_slots():
+    pack, slots = _pack()
+    logos = {"acme": [_logo()], "collar": [_logo()]}
+    rng = np.random.default_rng(1)
+    seen = {(s.brand, s.slot) for _ in range(40)
+            for s in P.layout(pack, slots, "home", "back", logos, rng, _settings(generic_synth_layout_shuffle=1.0))}
+    assert ("collar", "back_upper") in seen or ("acme", "collar_back") in seen
+
+
+def test_real_prints_are_erased_and_stripes_kept():
     f, p = _frame_and_person()
-    f[150:190, 170:230] = (20, 20, 160)                         # a real logo on the chest
-    out, labels = _render([p], f, generic_synth_blank_share=1.0)
-    assert (np.abs(out[150:190, 170:230].astype(int) - SHIRT).max(axis=2) < 20).all()
-    assert not [lb for lb in labels if lb.kind == "logo"]
+    f[200:212, 110:290] = (200, 30, 30)                         # a hoop across the whole torso
+    f[140:170, 180:220] = (20, 20, 160)                         # a real logo on the chest
+    r = _render([p], f, generic_synth_blank_share=1.0)
+    blue = (r.frame[..., 2] > 120) & (r.frame[..., 0] < 80)
+    assert not blue[140:170, 180:220].any()                     # logo gone
+    assert r.ignore[145:165, 185:215].all()                     # its spot: ignore, not background
+    assert _red(r.frame)[200:212, 130:270].mean() > 0.9         # stripe kept
+    assert not r.labels
+
+
+def test_erase_takes_the_whole_print_soft_edges_and_light_strokes_included():
+    f, p = _frame_and_person()
+    word = Image.new("L", (110, 40), 0)                         # letters running together, inside the torso
+    ImageDraw.Draw(word).text((4, 2), "KLGKLG", fill=255, font=ImageFont.load_default(size=30))
+    soft = np.asarray(word.filter(ImageFilter.GaussianBlur(2)), np.float32)[..., None] / 255
+    reg = f[150:190, 145:255].astype(np.float32)
+    f[150:190, 145:255] = (reg * (1 - soft) + np.array([30, 30, 90]) * soft).astype(np.uint8)
+    r = _render([p], f, generic_synth_blank_share=1.0)
+    diff = np.abs(r.frame[150:190, 145:255].astype(int) - SHIRT).max(2)
+    assert (diff > 25).mean() < 0.03 and diff.mean() < 5        # no legible ghost (stroke-only erase: 11 %, 10.5)
+
+
+def test_a_busy_shirt_that_cannot_be_cleaned_is_ignored_not_erased():
+    f, p = _frame_and_person()
+    for x in range(132, 272, 12):
+        f[120:300, x:x + 6] = (30, 30, 120)                     # stripes that stop mid-chest
+    r = _render([p], f)
+    assert not r.labels and r.ignore[p.mask].all() and np.array_equal(r.frame, f)
+
+
+def test_pinstripes_and_a_hand_on_the_chest_are_not_erased():
+    f, p = _frame_and_person()
+    for x in range(130, 280, 20):
+        f[80:380, x:x + 2] = (40, 40, 160)                      # thin pinstripes, collar to hem
+    p.kpts[0] = (200, 70, 1)
+    p.mask[60:80, 185:215] = True
+    f[60:80, 185:215] = (190, 140, 110)                         # his face
+    f[200:215, 150:185] = (190, 140, 110)                       # his hand on his chest
+    r = _render([p], f, generic_synth_blank_share=1.0)
+    stripes = (f[..., 2] > 120) & (f[..., 0] < 80)
+    kept = (r.frame[..., 2] > 120) & (r.frame[..., 0] < 80)
+    assert (kept & stripes).sum() > 0.9 * stripes.sum()
+    assert np.abs(r.frame[203:212, 155:180].astype(int) - f[203:212, 155:180]).max() < 10
+
+
+def test_erased_area_gets_the_fabrics_grain_not_more():
+    from app.generic.synth import erase as E
+
+    rng = np.random.default_rng(0)
+    import cv2
+    grain = cv2.GaussianBlur(rng.normal(0, 6, (200, 200)).astype(np.float32), (0, 0), 0.8)
+    f = np.clip(150 + grain, 0, 255).astype(np.uint8)[..., None].repeat(3, 2)
+    fab = np.ones((200, 200), bool)
+    hole = np.zeros((200, 200), bool)
+    hole[80:120, 60:140] = True
+    f[hole] = 20
+    fab &= ~hole
+    E.erase(f, hole, fab, rng)
+    g = f.astype(np.float32).mean(2)
+    hp = g - cv2.GaussianBlur(g, (0, 0), 1.5)
+    inner, outer = hp[88:112, 70:130].std(), hp[10:60, 10:190].std()
+    assert 0.7 < inner / outer < 1.3
 
 
 def test_print_lands_on_the_chest_and_only_on_the_player():
     f, p = _frame_and_person()
-    out, labels = _render([p], f)
-    logo = [lb for lb in labels if lb.kind == "logo"]
-    assert len(logo) == 1 and logo[0].visible > 0.95
+    r = _render([p], f)
+    logo = [lb for lb in r.labels if lb.kind == "logo"]
+    assert len(logo) == 1 and logo[0].visible > 0.95 and logo[0].ink > 25
     x0, y0, x1, y1 = logo[0].box
     assert 110 <= x0 < x1 <= 290 and 100 <= y0 < y1 <= 260      # inside the torso
-    red = (out[..., 0] > 150) & (out[..., 1] < 80)
-    assert red.any() and not (red & ~p.mask).any()
+    assert _red(r.frame).any() and not (_red(r.frame) & ~p.mask).any()
+
+
+def test_boxed_artwork_is_printed_as_the_mark_alone():
+    boxed = Image.new("RGBA", (120, 40), (20, 60, 200, 255))      # a blue box ...
+    ImageDraw.Draw(boxed).text((10, 10), "ACME ACME", fill=(255, 255, 255, 255))
+    f, p = _frame_and_person()
+    pack, slots = _pack()
+    r = F.render_frame(f, [p], [], pack, slots, "home", {"acme": [boxed], "collar": [boxed]},
+                       np.random.default_rng(0), _settings(generic_synth_plate_share=0.0))
+    blue = (r.frame[..., 2] > 150) & (r.frame[..., 0] < 80)
+    assert any(lb.kind == "logo" for lb in r.labels) and blue.sum() < 30   # ... is not printed
+    from app.generic import gallery as G
+    assert G.strip_plate(_logo()) is None                           # no plate: nothing to strip
 
 
 def test_a_player_in_front_hides_the_print_and_sets_the_label():
     f, p = _frame_and_person()
-    for cover, kind in ((slice(110, 200), "logo"), (slice(110, 235), "ignore")):
+    for cover, kind in ((slice(110, 200), "logo"), (slice(110, 235), "weak")):
         front_mask = np.zeros((400, 400), bool)
         front_mask[120:300, cover] = True                       # stands in front of the chest
         back = Person(p.box, p.kpts, p.mask & ~front_mask)
-        other = Person(np.array([110, 120, 235, 300], np.float32), np.zeros((17, 3), np.float32), front_mask)
-        out, labels = _render([back, other], f.copy())
-        lab = [lb for lb in labels if lb.slot == "chest_main"][0]
+        r = _render([back], f.copy(), extra=[front_mask])
+        lab = [lb for lb in r.labels if lb.slot == "chest_main"][0]
         assert lab.kind == kind and lab.visible < 0.9
-        red = (out[..., 0] > 150) & (out[..., 1] < 80)
-        assert not (red & front_mask).any()
+        assert not (_red(r.frame) & front_mask).any()
 
 
 def test_the_print_never_covers_the_players_own_arm():
     f, p = _frame_and_person(arm_across=True)
     from app.generic.synth.people import arm_mask
     arms = arm_mask(p, (400, 400), 0.2 * 120)
-    out, labels = _render([p], f)
-    assert np.array_equal(out[arms & p.mask], f[arms & p.mask])
-    assert any(lb.kind == "ignore" for lb in labels)            # the arm may carry a real logo
+    r = _render([p], f)
+    assert np.array_equal(r.frame[arms & p.mask], f[arms & p.mask])
+    assert r.ignore[arms & p.mask].all()                        # the arm may carry a real logo
 
 
-def test_small_players_and_lower_bodies_are_ignore_regions_not_negatives():
+def test_ignore_is_a_mask_that_never_covers_the_shirt_or_a_positive():
     f, p = _frame_and_person()
     tiny = np.zeros((400, 400), bool)
     tiny[20:40, 20:30] = True
     k = np.zeros((17, 3), np.float32)
     k[5], k[6], k[11], k[12] = (24, 22, 1), (27, 22, 1), (24, 36, 1), (27, 36, 1)
     small = Person(np.array([20, 20, 30, 40], np.float32), k, tiny)
-    _, labels = _render([p, small], f)
-    ign = [lb.box for lb in labels if lb.kind == "ignore"]
-    assert (20.0, 20.0, 30.0, 40.0) in ign
-    lower = [b for b in ign if b[1] >= 255]
-    assert lower and all(b[3] <= 380 for b in lower)            # shorts box starts at the hips
+    r = _render([p, small], f)
+    assert r.ignore[tiny].all()                                 # unused player: all of him
+    assert r.ignore[300:380, 110:290][p.mask[300:380, 110:290]].all()   # below the hips
+    x0, y0, x1, y1 = (round(c) for c in [lb for lb in r.labels if lb.kind == "logo"][0].box)
+    assert not r.ignore[y0:y1, x0:x1].any()                     # never over a positive
+    assert r.ignore[130:250, 150:250].mean() < 0.2              # the shirt stays a negative area
+
+
+def test_players_off_the_pitch_are_ignored_but_not_for_what_is_under_their_feet():
+    f, p = _frame_and_person()
+    f[250:400][~p.mask[250:400]] = (90, 90, 90)                 # a steward on concrete
+    r = _render([p], f)
+    assert not r.labels and r.ignore[p.mask].all()
+    g, q = _frame_and_person()
+    g[380:400, 100:300] = (30, 30, 30)                          # a graphic right under the feet
+    lying = np.zeros((400, 400), bool)
+    lying[300:400, 290:400] = True                              # a player on the ground beside him
+    g[lying] = (200, 200, 60)
+    r = _render([q], g, extra=[lying])
+    assert any(lb.kind == "logo" for lb in r.labels)
+
+
+def test_bare_torso_is_judged_against_the_wearers_own_skin():
+    amber = (130, 96, 35)                                       # inside the generic skin range
+    f, p = _frame_and_person()
+    f[p.mask] = amber
+    f[60:80, 185:215] = (60, 40, 30)                            # his face, another tone
+    p.kpts[0] = (200, 70, 1)
+    p.mask[60:80, 185:215] = True
+    assert F.analyse(f, p, p.mask, _settings()) is not None     # an amber kit is a shirt
+    f[60:80, 185:215] = amber                                   # same tone as his face: bare
+    assert F.analyse(f, p, p.mask, _settings()) is None
+    b, o = _frame_and_person(front=False)
+    b[o.mask] = amber
+    o.kpts[8], o.kpts[10] = (120, 200, 1), (120, 240, 1)        # seen from behind: a forearm
+    b[195:245, 112:128] = (60, 40, 30)
+    assert F.analyse(b, o, o.mask, _settings()) is not None
+    g, q = _frame_and_person()
+    g[q.mask] = (200, 150, 120)                                 # skin-toned, no skin of his seen
+    r = _render([q], g)
+    assert not r.labels and r.ignore[q.mask].all()
+
+
+def test_weak_prints_go_to_the_ignore_mask_not_to_the_labels():
+    f, p = _frame_and_person()
+    r = _render([p], f, generic_synth_min_ink_contrast=1000.0)
+    lab = [lb for lb in r.labels if lb.slot == "chest_main"][0]
+    x0, y0, x1, y1 = (round(c) for c in lab.box)
+    assert lab.kind == "weak" and r.ignore[y0:y1, x0:x1].mean() > 0.5
+
+
+def test_print_blur_matches_the_sharpness_of_a_real_print():
+    from app.generic.synth import erase as E
+
+    f, p = _frame_and_person()
+    sh = F.analyse(f, p, p.mask, _settings())
+    sp = P.layout(*_pack(), "home", "front", {"acme": [_logo()]}, np.random.default_rng(0), _settings())[0]
+    wp = P.warp_print(sp, _logo(), sh.m, f.shape[:2], np.random.default_rng(0), _settings())
+    x0, y0, x1, y1 = wp.box
+    args = (f[y0:y1, x0:x1], wp, sh.region[y0:y1, x0:x1], sh.light[y0:y1, x0:x1])
+    where = (wp.extent * sh.region[y0:y1, x0:x1]) > 0.3
+    soft = E.sharpness(P.blend(*args, 3.4), where)
+    crisp = E.sharpness(P.blend(*args, 0.0), where)
+    assert P.match_blur(*args, soft) >= 2.6 and P.match_blur(*args, crisp) <= 0.5
+
+
+def test_fake_erases_keep_away_from_prints():
+    from app.generic.synth import erase as E
+
+    f, p = _frame_and_person()
+    keep = np.zeros((400, 400), bool)
+    keep[100:260, 110:290] = True
+    fab = p.mask.copy()
+    m = E.fake_erase(f, fab, 30, np.random.default_rng(0), keep)
+    assert m is None or not (m & keep).any()
+
+
+def test_coco_rle_round_trip_and_ignore_pieces():
+    from app.generic.synth import coco
+
+    m = np.zeros((20, 30), bool)
+    m[2:5, 3:9] = True
+    m[10:18, 20:25] = True
+    pieces = coco.ignore_annotations(m)
+    assert sorted(a["area"] for a in pieces) == [18, 40] and all(a["iscrowd"] == 1 for a in pieces)
+    mask_api = pytest.importorskip("pycocotools.mask")
+    r = coco.rle(m)
+    back = mask_api.decode(mask_api.frPyObjects(r, *r["size"]))
+    assert np.array_equal(back.astype(bool), m)
 
 
 def test_shirt_light_keeps_shading_and_drops_prints():
+    from app.generic.synth import erase as E
+
     f, p = _frame_and_person()
     f[130:200, 150:250] = (20, 20, 160)                         # a print larger than the window
     f[:, 200:290] = (f[:, 200:290] * 0.7).astype(np.uint8)       # the right side in shadow
-    light = F.shirt_light(f, p.mask, SHIRT, 31)
+    fab = E.fabric_mask(f, p.mask, SHIRT)
+    light = E.shirt_light(f, fab, 31)
     assert abs(light[165, 190] - light[110, 190]) < 0.05        # print gone
     assert light[240, 270] < 0.85 * light[240, 150]             # shadow kept
 
@@ -182,16 +353,6 @@ def test_realism_stats_rank_sharp_saturated_crops_higher():
     dull = (0.5 * sharp + 0.5 * sharp.mean(axis=2, keepdims=True)).astype(np.uint8)
     a, b, c = crop_stats(sharp), crop_stats(soft), crop_stats(dull)
     assert a[1] > b[1] and a[2] > c[2] and a[0] > 0
-
-
-def test_optical_blur_softens_the_print_but_not_its_label():
-    f, p = _frame_and_person()
-    sharp_out, sharp = _render([p], f.copy(), generic_synth_print_blur_px=[0.0, 0.0])
-    soft_out, soft = _render([p], f.copy(), generic_synth_print_blur_px=[3.0, 3.0])
-    box = lambda labels: [lb.box for lb in labels if lb.kind == "logo"]  # noqa: E731
-    assert box(sharp) == box(soft)
-    grad = lambda im: np.abs(np.diff(im[100:260, 110:290].astype(float), axis=1)).max()  # noqa: E731
-    assert grad(soft_out) < 0.6 * grad(sharp_out)
 
 
 def test_realism_by_size_buckets_and_skips_saturated_shirts():

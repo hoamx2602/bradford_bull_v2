@@ -148,6 +148,22 @@ def ink_mask(logo: Image.Image, min_contrast: float = 60.0) -> np.ndarray:
     return mask
 
 
+def strip_plate(logo: Image.Image, min_ink: float = 0.02, max_ink: float = 0.9) -> Image.Image | None:
+    """The mark without the plate it sits on (plate pixels made transparent,
+    the mark keeps its own colours), or None when the artwork has no plate or
+    the mark cannot be separated from it. Sponsors supply boxed artwork for
+    screens and print; a shirt usually carries the mark in ink on the fabric."""
+    if plate_colour(logo) is None:
+        return None
+    a = np.asarray(logo).copy()
+    opaque = a[..., 3] > 128
+    mask = ink_mask(logo)
+    if not min_ink <= mask.sum() / max(1, opaque.sum()) <= max_ink:
+        return None
+    a[..., 3] = np.where(mask, a[..., 3], 0)
+    return Image.fromarray(a, "RGBA")
+
+
 def visible_share(logo: Image.Image, bg: tuple[int, int, int], min_contrast: float = 60.0) -> float:
     """Share of the logo's opaque pixels that stand out from `bg`."""
     a = np.asarray(logo, dtype=np.float32)

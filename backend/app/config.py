@@ -474,25 +474,66 @@ class Settings(BaseSettings):
     generic_synth_frame_pose_model: str = "yolo11x-pose.pt"
     generic_synth_frame_imgsz: int = Field(default=1280, ge=320)
     generic_synth_frame_conf: float = Field(default=0.4, gt=0, lt=1)
+    # Persons down to this confidence that are not used become ignore regions.
+    generic_synth_frame_ignore_conf: float = Field(default=0.15, gt=0, lt=1)
     generic_synth_torso_cm: list[float] = [45.0, 50.0]
     generic_synth_slot_fill: list[float] = [0.6, 1.0]
     generic_synth_torso_margin: float = Field(default=0.1, ge=0, le=0.5)
     generic_synth_light_window: float = Field(default=0.25, gt=0)
     generic_synth_arm_width: float = Field(default=0.2, gt=0)
     generic_synth_min_shoulder_px: float = Field(default=14.0, ge=1)
+    # A used shirt: on the pitch (grass share of the ground around the legs),
+    # at least this share of the torso in its base colour; non-fabric pieces
+    # running edge to edge of the visible shirt and at least STRIPE_SPAN of the
+    # torso long are stripes/trim (kept), the rest are real prints (erased). Erase marks per player (Poisson mean)
+    # where nothing is drawn; slot position jitter (torso units); share of
+    # players whose logos are dealt to random shirt slots.
+    generic_synth_pitch_green_min: float = Field(default=0.25, ge=0, le=1)
+    generic_synth_min_fabric_share: float = Field(default=0.45, ge=0, le=1)
+    # A torso closer than this (CIELAB) to the wearer's own skin (face, forearms) is bare.
+    generic_synth_skin_dist: float = Field(default=12.0, ge=0)
+    generic_synth_stripe_span: float = Field(default=0.25, gt=0)
+    # Stripes are thicker than print lettering: non-fabric bands surviving an
+    # opening this wide (x shoulder width) are stripe candidates. Erased prints
+    # are grown by ERASE_GROW x shoulder width (anti-aliased edges).
+    generic_synth_stripe_thick: float = Field(default=0.05, gt=0)
+    # Strokes closer than this (x shoulder width) belong to one print, erased whole.
+    generic_synth_print_gap: float = Field(default=0.06, gt=0)
+    # A torso whose "prints" cover more than this share is a busy design the
+    # stripe test could not separate: not used (ignore region), not erased.
+    generic_synth_max_print_share: float = Field(default=0.3, gt=0, le=1)
+    generic_synth_erase_grow: float = Field(default=0.015, ge=0)
+    # ... and by at least this many px: a print's soft edge (camera blur, about
+    # two sigma of it) passes as shaded fabric and would stay as a ghost.
+    generic_synth_erase_grow_min_px: int = Field(default=4, ge=0)
+    generic_synth_fake_erase_rate: float = Field(default=1.0, ge=0)
+    generic_synth_slot_jitter: float = Field(default=0.04, ge=0, le=0.3)
+    generic_synth_layout_shuffle: float = Field(default=0.5, ge=0, le=1)
+    # Share of prints keeping the plate (box, badge) of boxed artwork; the rest
+    # print the mark alone in ink, as most shirts do (review 07: boxed prints
+    # were the main gap between drawn and real kit logos).
+    generic_synth_plate_share: float = Field(default=0.15, ge=0, le=1)
+    # Share of prints in one ink (the mono variant contrasting most with the
+    # shirt) even when the file's colours would read; real kit prints are
+    # mostly single-colour.
+    generic_synth_mono_share: float = Field(default=0.6, ge=0, le=1)
     # Label convention (design/16 §3): a print counts when at least MIN_VISIBLE
     # of it is seen and its visible box is at least MIN_BOX_PX (frame px) on the
     # short side; otherwise it is an ignore region.
     generic_synth_min_visible: float = Field(default=0.4, ge=0, le=1)
     generic_synth_min_box_px: float = Field(default=8.0, ge=1)
-    # Optical blur of the drawn prints (frame px, range): the footage around them
-    # already went through the camera; calibrated on low-level statistics of
-    # real crops (design/16 §5).
+    # ... and at least MIN_BOX_INPUT_PX at the detector's input (the frame's long
+    # side resized to MODEL_INPUT_PX), and the print changes the shirt by at
+    # least MIN_INK_CONTRAST (mean RGB distance): a white mark on a white shirt
+    # is not a positive.
+    generic_synth_model_input_px: int = Field(default=896, ge=64)
+    generic_synth_min_box_input_px: float = Field(default=10.0, ge=1)
+    generic_synth_min_ink_contrast: float = Field(default=25.0, ge=0)
+    # Optical blur of the drawn prints (frame px, range) where no real print of
+    # the player or the frame gives a sharpness to match (design/16 §2).
     generic_synth_print_blur_px: list[float] = [1.0, 2.0]
-    # Repainted players left without prints (negatives with the same repaint),
-    # with a colour band (hoop/chevron), and backs given a number.
+    # Used players left without prints, and backs given a number again.
     generic_synth_blank_share: float = Field(default=0.15, ge=0, le=1)
-    generic_synth_band_share: float = Field(default=0.4, ge=0, le=1)
     generic_synth_number_share: float = Field(default=0.8, ge=0, le=1)
     # Whole-frame broadcast chain: resample factor range, x264 CRF range.
     generic_synth_frame_scale: list[float] = [0.6, 1.0]

@@ -180,6 +180,13 @@ def choose_ink(logo: Image.Image, bg: tuple[int, int, int], print_visible: float
     a file whose word mark is white keeps only its icon on a white kit."""
     if G.visible_share(logo, bg, min_contrast) >= print_visible:
         return logo, "file"
+    return mono_ink(logo, bg, max_solidity, min_contrast)
+
+
+def mono_ink(logo: Image.Image, bg: tuple[int, int, int], max_solidity: float,
+             min_contrast: float = 60.0) -> tuple[Image.Image, str] | None:
+    """The logo's mark in the single ink that contrasts most with a `bg` kit
+    (screen prints and heat transfers are mostly one colour), or None."""
     best = None
     for v in G.mono_variants(logo, max_solidity=max_solidity):
         ink = tuple(int(c) for c in np.asarray(v)[..., :3].reshape(-1, 3)[0])

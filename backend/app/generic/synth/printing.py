@@ -1,0 +1,211 @@
+"""Synthetic step 2 (design/16 §2): where a club's logos go on a torso and how
+one is printed into the frame.
+
+- `layout`: the club pack's brands at their shirt slots for the facing, moved
+  a little (`slot_jitter`) and, for a share of players, dealt to other shirt
+  slots at random (`layout_shuffle`): a fixed position on the torso would be a
+  prior the detector could lean on, and other clubs place sponsors elsewhere.
+- `warp_print`: the artwork bent and folded (`kit_paste.surface`) and mapped
+  onto the torso by the shoulder/hip homography, as a premultiplied stack cut
+  to its box.
+- `blend`: that stack drawn on the player's own pixels, lit like the shirt,
+  after an optical blur.
+- `match_blur`: the blur whose result is as sharp as a real print of the same
+  player in the same frame (motion and focus blur differ per player, review 06
+  measured fixed blur 1.4-1.7x too sharp on panning shots).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from app.generic.registry.schema import ClubPack, Slot
+from app.generic.synth import kit_paste as K
+from app.generic.synth.people import Torso
+
+# Torso zones (pipeline/bodyzones, viewer-sided) in torso coordinates: u from the
+# viewer-left shoulder (0) to the viewer-right one (1), v from the shoulder line
+# (0) to the hip line (1). Same spine fractions as bodyzones.build_anchors.
+ZONE_UV = {"chest-center": (0.5, 0.42), "chest-l": (0.27, 0.24), "chest-r": (0.73, 0.24),
+           "abdomen": (0.5, 0.75), "back-top": (0.5, 0.18), "back-center": (0.5, 0.45),
+           "back-lower": (0.5, 0.75)}
+COLLAR_V = 0.06              # collar patches sit just under the neckline
+NUMBER_V = (0.3, 0.65)       # back number band, between back_upper and back_lower
+BLUR_STEPS = (0.0, 0.5, 0.8, 1.1, 1.5, 2.0, 2.6, 3.4, 4.5)
+
+
+@dataclass(frozen=True)
+class SlotPrint:
+    brand: str
+    slot: str
+    art: Image.Image
+    uv: tuple[float, float]
+    area_cm2: float
+
+
+def _slot_uv(slot: Slot, facing: str) -> tuple[float, float] | None:
+    zone = next((z for z in slot.anchors.get(facing, []) if z in ZONE_UV), None)
+    if zone is None:
+        return None
+    u, v = ZONE_UV[zone]
+    return (u, COLLAR_V) if slot.group == "collar" else (u, v)
+
+
+def layout(pack: ClubPack, slots: dict[str, Slot], kit: str, facing: str,
+           logos: dict[str, list[Image.Image]], rng: np.random.Generator, settings) -> list[SlotPrint]:
+    """The shirt prints seen from `facing`: the club's own table, or (share
+    `layout_shuffle`) its artworks dealt to random shirt slots of the league;
+    each centred on its zone +- `slot_jitter`, `slot_fill` of the slot's area."""
+    own = [(key, sid) for key, b in sorted(pack.brands.items()) if logos.get(key)
+           for sid in b.slots.get(kit, [])]
+    usable = {sid: s for sid, s in slots.items()
+              if s.garment == "shirt" and s.max_area_cm2 and _slot_uv(s, facing) is not None}
+    pairs = [(k, sid) for k, sid in own if sid in usable]
+    if pairs and rng.random() < settings.generic_synth_layout_shuffle:
+        sids = list(usable)
+        rng.shuffle(sids)
+        brands = [k for k in sorted(logos) if logos[k]]
+        pairs = [(brands[int(rng.integers(len(brands)))], sid) for sid in sids[:len(pairs)]]
+    lo, hi = settings.generic_synth_slot_fill
+    j = settings.generic_synth_slot_jitter
+    out = []
+    for key, sid in pairs:
+        u, v = _slot_uv(usable[sid], facing)
+        arts = logos[key]
+        out.append(SlotPrint(key, sid, arts[int(rng.integers(len(arts)))],
+                             (u + float(rng.uniform(-j, j)), v + float(rng.uniform(-j, j) / 2)),
+                             usable[sid].max_area_cm2 * float(rng.uniform(lo, hi))))
+    return out
+
+
+def torso_map(t: Torso) -> np.ndarray:
+    """Homography from torso coordinates (unit square) to the frame."""
+    import cv2
+
+    unit = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], np.float32)
+    return cv2.getPerspectiveTransform(unit, t.quad)
+
+
+def uv_to_px(m: np.ndarray, uv: np.ndarray) -> np.ndarray:
+    p = np.c_[uv, np.ones(len(uv))] @ m.T
+    return (p[:, :2] / p[:, 2:3]).astype(np.float32)
+
+
+def poly_mask(shape: tuple[int, int], pts: np.ndarray) -> np.ndarray:
+    import cv2
+
+    out = np.zeros(shape, np.uint8)
+    cv2.fillPoly(out, [np.round(pts).astype(np.int32)], 1)
+    return out.astype(bool)
+
+
+@dataclass
+class Warped:
+    """A print mapped into the frame: premultiplied RGB, alpha*255 and shade*alpha*255
+    channels over `box` (x0, y0, x1, y1)."""
+
+    stack: np.ndarray
+    box: tuple[int, int, int, int]
+
+    @property
+    def extent(self) -> np.ndarray:            # the print's own coverage, before any blur
+        return np.clip(self.stack[..., 3] / 255.0, 0, 1)
+
+
+def _warp(stack: np.ndarray, dst: np.ndarray, shape: tuple[int, int]) -> Warped | None:
+    import cv2
+
+    h, w = stack.shape[:2]
+    x0, y0 = np.floor(dst.min(0)).astype(int)
+    x1, y1 = np.ceil(dst.max(0)).astype(int) + 1
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(shape[1], x1), min(shape[0], y1)
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return None
+    src = np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float32)
+    mm = cv2.getPerspectiveTransform(src, (dst - [x0, y0]).astype(np.float32))
+    parts = [cv2.warpPerspective(np.ascontiguousarray(stack[..., i:i + 4]), mm, (x1 - x0, y1 - y0),
+                                 flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+             for i in range(0, stack.shape[2], 4)]
+    out = np.concatenate([q if q.ndim == 3 else q[..., None] for q in parts], axis=2)
+    return Warped(out, (int(x0), int(y0), int(x1), int(y1)))
+
+
+def _stack(rgba: np.ndarray, shade: np.ndarray | None) -> np.ndarray:
+    a = rgba[..., 3:4] / 255.0
+    sh = np.ones(rgba.shape[:2], np.float32) if shade is None else shade
+    return np.concatenate([rgba[..., :3] * a, a * 255.0, sh[..., None] * a * 255.0], axis=2).astype(np.float32)
+
+
+def warp_print(sp: SlotPrint, art: Image.Image, m: np.ndarray, shape: tuple[int, int],
+               rng: np.random.Generator, settings) -> Warped | None:
+    """`art` (the ink chosen for this shirt) at slot `sp`, bent and folded, in the frame."""
+    import cv2
+
+    tw, th = settings.generic_synth_torso_cm
+    wcm = float(np.sqrt(sp.area_cm2 * art.width / art.height))
+    du, dv = wcm / tw, sp.area_cm2 / wcm / th
+    pad = max(2, round(0.15 * art.width))            # the cylinder narrows the print
+    canvas = np.zeros((art.height + 2 * pad, art.width + 2 * pad, 4), np.float32)
+    canvas[pad:-pad, pad:-pad] = np.asarray(art, np.float32)
+    s = K.surface(*canvas.shape[:2], rng, settings.generic_synth_bend_max,
+                  fold_amp_px=settings.generic_synth_fold_amp * art.height, fold_len_px=art.width,
+                  fold_shade=settings.generic_synth_fold_shade)
+    a = canvas[..., 3:4] / 255.0
+    pre = np.concatenate([canvas[..., :3] * a, canvas[..., 3:4]], axis=2)
+    bent = cv2.remap(pre, s.flat_x, s.flat_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    ba = bent[..., 3:4] / 255.0
+    bent[..., :3] = np.where(ba > 1e-3, bent[..., :3] / np.maximum(ba, 1e-3), 0)
+    fu, fv = du * (1 + 2 * pad / art.width), dv * (1 + 2 * pad / art.height)
+    u, v = sp.uv
+    uv = np.array([[u - fu / 2, v - fv / 2], [u + fu / 2, v - fv / 2],
+                   [u + fu / 2, v + fv / 2], [u - fu / 2, v + fv / 2]])
+    return _warp(_stack(bent, s.shade), uv_to_px(m, uv), shape)
+
+
+def blend(region: np.ndarray, wp: Warped, draw: np.ndarray, light: np.ndarray, blur: float) -> np.ndarray:
+    """`region` (the frame cut to wp.box) with the print drawn on `draw`
+    pixels (same cut), lit by `light`, after a Gaussian blur of `blur` px.
+    Returns the new region; the input is not changed."""
+    import cv2
+
+    w = wp.stack
+    if blur > 0.05:
+        w = cv2.GaussianBlur(w, (0, 0), blur)
+    alpha = np.clip(w[..., 3] / 255.0, 0, 1)
+    sh = np.where(alpha > 1e-3, w[..., 4] / np.maximum(w[..., 3], 1e-3), 1.0)
+    ink = np.where(alpha[..., None] > 1e-3, w[..., :3] / np.maximum(alpha[..., None], 1e-3), 0.0)
+    drawn = (alpha * draw)[..., None]
+    lit = ink * (light * sh)[..., None]
+    return np.clip(region.astype(np.float32) * (1 - drawn) + lit * drawn, 0, 255).astype(region.dtype)
+
+
+def match_blur(region: np.ndarray, wp: Warped, draw: np.ndarray, light: np.ndarray,
+               target: float) -> float:
+    """The blur (from BLUR_STEPS) whose drawn print is closest in sharpness to
+    `target` (erase.sharpness of a real print of the same player)."""
+    from app.generic.synth.erase import sharpness
+
+    where = (wp.extent * draw) > 0.3
+    best, err = 0.0, np.inf
+    for b in BLUR_STEPS:
+        s = sharpness(blend(region, wp, draw, light, b), where)
+        if s is not None and abs(np.log(max(s, 1e-3) / target)) < err:
+            best, err = b, abs(np.log(max(s, 1e-3) / target))
+    return best
+
+
+def number_print(colour: tuple[int, int, int], rng: np.random.Generator, m: np.ndarray,
+                 shape: tuple[int, int]) -> Warped | None:
+    """A back number (unlabelled: numbers are not sponsor logos), mapped onto the torso."""
+    text = str(int(rng.integers(1, 31)))
+    font = ImageFont.load_default(size=96)
+    l, t, r, b = font.getbbox(text)
+    canvas = Image.new("RGBA", (r - l + 8, b - t + 8), (0, 0, 0, 0))
+    ImageDraw.Draw(canvas).text((4 - l, 4 - t), text, font=font, fill=(*colour, 255))
+    hv = NUMBER_V[1] - NUMBER_V[0]
+    wu = hv * canvas.width / canvas.height * 0.9
+    uv = np.array([[0.5 - wu / 2, NUMBER_V[0]], [0.5 + wu / 2, NUMBER_V[0]],
+                   [0.5 + wu / 2, NUMBER_V[1]], [0.5 - wu / 2, NUMBER_V[1]]])
+    return _warp(_stack(np.asarray(canvas, np.float32), None), uv_to_px(m, uv), shape)
