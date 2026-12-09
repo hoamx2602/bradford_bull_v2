@@ -403,6 +403,38 @@ class Settings(BaseSettings):
     registry_pack_max_mb: float = Field(default=200.0, gt=0)
     registry_pack_max_files: int = Field(default=500, ge=1)
 
+    # ── Generic day-0 matcher B0 (design/10 §3.4, plan Phase 0 / E0) ──────
+    # Frozen image embedding (Hugging Face id) compared against "broadcastised"
+    # renders of the club's logo files: every file on each kit colour, at each
+    # short-side size (px), `per_size` random views (blur, JPEG, perspective).
+    # A brand's image score = mean of its `top_k` most similar renders. OCR text
+    # matching a candidate's words with similarity >= `ocr_min_similarity`
+    # overrides the image score. Crops are cut with `crop_pad` margin per side.
+    generic_embed_model: str = "google/siglip2-base-patch16-naflex"
+    generic_gallery_sizes_px: list[int] = [16, 24, 32, 48, 64, 96]
+    generic_gallery_per_size: int = Field(default=3, ge=1)
+    generic_gallery_top_k: int = Field(default=3, ge=1)
+    generic_ocr_min_similarity: float = Field(default=0.8, gt=0, le=1)
+    generic_crop_pad: float = Field(default=0.1, ge=0)
+    # Gallery additions (design/14 §2, §5): single-ink variants of every logo, and
+    # directional motion blur up to this share of the logo's short side.
+    generic_gallery_mono: bool = True
+    generic_gallery_motion: float = Field(default=0.15, ge=0)
+    # Broadcast white balance / lighting: random per-channel gains up to this
+    # share (0.25 = a white shirt can render cream under floodlights).
+    generic_gallery_cast: float = Field(default=0.25, ge=0, le=0.6)
+    # Per-match normalisation of brand scores (z-score per brand over the crops
+    # of one match) against "hub" brands; matches with fewer crops are left raw.
+    # 0 = off. Off by default: E0 2026-12-09 gave +7 pts on SigLIP v1 and -3 pts
+    # on SigLIP 2 (design/14 §5.5); a brand that fills most crops of a match is
+    # penalised like a hub.
+    generic_match_norm_min_crops: int = Field(default=0, ge=0)
+    # Soft slot prior (design/14 §5.3): a brand outside the candidate set of the
+    # crop's estimated region loses this much image similarity (SigLIP 2 cosine
+    # units) instead of being excluded. E0 2026-12-09: flat between 0.01 and 0.05;
+    # 0.03 is the middle of that plateau, not its peak. Negative = hard filter.
+    generic_prior_outside_penalty: float = 0.03
+
     def resolved_model_path(self) -> str:
         return resolve_repo_path(self.model_path) or _default_logo_model()
 
