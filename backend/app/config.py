@@ -431,7 +431,7 @@ class Settings(BaseSettings):
     generic_match_norm_min_crops: int = Field(default=0, ge=0)
     # Soft slot prior (design/14 §5.3): a brand outside the candidate set of the
     # crop's estimated region loses this much image similarity (SigLIP 2 cosine
-    # units) instead of being excluded. E0 2026-12-09: flat between 0.01 and 0.05;
+    # units) instead of being excluded. E0 2026-12-09: flat between 0.005 and 0.05;
     # 0.03 is the middle of that plateau, not its peak. Negative = hard filter.
     generic_prior_outside_penalty: float = 0.03
 

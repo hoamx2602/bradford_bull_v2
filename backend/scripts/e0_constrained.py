@@ -30,7 +30,8 @@ sys.path.insert(0, str(BACKEND_DIR))
 from app.config import DATA_ROOT, REGISTRY_DIR, REPO_ROOT, get_settings  # noqa: E402
 from app.generic import gallery as G  # noqa: E402
 from app.generic import ocr  # noqa: E402
-from app.generic.evaluate import Crop, crops_to_json, sample_crops, summarise  # noqa: E402
+from app.generic.evaluate import (Crop, crops_to_json, frame_size, match_fact,  # noqa: E402
+                                  sample_crops, summarise)  # noqa: E402
 from app.generic.matcher_b0 import Embedder, Gallery, decide, match_normalise  # noqa: E402
 from app.generic.registry import load_registry  # noqa: E402
 from app.models_zoo.registry import resolve_device  # noqa: E402
@@ -41,12 +42,23 @@ CLIP_FILES = {"A": "clipA_196-222_logo_dense.mp4", "D": "clipD_3674-3700_steady.
               "E": "clipE_5185-5211_best.mp4", "G": "clipG_sthelens_sFgakTDb1e0_191-217.mp4",
               "H": "clipH_doncaster_gb2etlBnsFs_215-241.mp4"}
 MODELS = ["google/siglip-base-patch16-224", "google/siglip2-base-patch16-naflex"]
+# the configuration design/14 reports (fixed before the run, not picked from it)
+HEADLINE = "siglip2-base-patch16-naflex|broadcast|image|pose~soft"
 
 
 def load_crops(out: Path, every_n: int, min_conf: float, pad: float) -> list[Crop]:
+    """Crops of every clip, cached in OUT. The crop list, crop OCR and crop
+    embeddings are all keyed by these parameters: a mismatch with the cache stops
+    the run instead of silently reusing crops cut another way."""
     meta = out / "crops.json"
+    params = {"every_n": every_n, "min_conf": min_conf, "pad": pad, "clips": CLIP_FILES}
+    pfile = out / "crops_params.json"
     if meta.exists():
+        if pfile.exists() and json.loads(pfile.read_text()) != params:
+            sys.exit(f"{out} holds crops cut with {pfile.read_text()}; use another --out")
+        pfile.write_text(json.dumps(params))
         return [Crop(**d) for d in json.loads(meta.read_text())]
+    pfile.write_text(json.dumps(params))
     crops: list[Crop] = []
     for clip, fname in CLIP_FILES.items():
         got = sample_crops(DUMPS / f"{clip}.json", CLIPS / fname, clip, out / "crops",
@@ -145,6 +157,14 @@ def main() -> int:
     brands = sorted(bcast)
     print(f"{len(crops)} crops; {len(brands)} brands with artwork; no artwork: {missing}")
     print(f"backgrounds: {plain_colours}")
+    # gallery cache key part: the artwork bytes and the code that renders them
+    entry = reg.club_entry(args.club)
+    art = hashlib.sha1(Path(G.__file__).read_bytes())
+    for b in brands:
+        for f in entry.pack.brands[b].logos:
+            fp = entry.base_dir / f
+            art.update(fp.read_bytes() if fp.is_file() else b"")
+    art_digest = art.hexdigest()
 
     # OCR: words per brand from names + logo files, text per crop
     words, crop_texts = {}, [[] for _ in crops]
@@ -181,15 +201,13 @@ def main() -> int:
         if not fp.exists():
             continue
         facts = json.loads(fp.read_text())
+        w, h = frame_size(CLIPS / CLIP_FILES[clip])
         for i, c in enumerate(crops):
             if c.clip != clip:
                 continue
-            w, h = (1920, 1080) if clip in ("F", "G", "H") else (1280, 720)
-            cx, cy = (c.box[0] + c.box[2]) / 2 / w, (c.box[1] + c.box[3]) / 2 / h
-            near = [f for f in facts if abs(f["t"] - c.t) < 0.02 and f.get("zone")
-                    and abs(f.get("cx", -9) - cx) < 0.01 and abs(f.get("cy", -9) - cy) < 0.01]
-            if near:
-                regions = reg.regions_for_zone(args.club, near[0]["zone"])
+            f = match_fact(c, facts, w, h)
+            if f is not None:
+                regions = reg.regions_for_zone(args.club, f["zone"])
                 pose_set[i] = [b for b in reg.region_candidates(args.club, args.kit, regions)
                                if b in brands] or list(brands)
     n_pose = sum(p is not None for p in pose_set)
@@ -204,8 +222,7 @@ def main() -> int:
         crop_e = _cached(out / f"emb_{tag}_crops.npz", lambda: {"x": emb.embed(images)})["x"]
         cfg = hashlib.sha1(json.dumps([s.generic_gallery_sizes_px, s.generic_gallery_per_size,
                                        s.generic_gallery_mono, s.generic_gallery_motion, s.generic_gallery_cast,
-                                       plain_colours,
-                                       brands]).encode()).hexdigest()[:8]
+                                       plain_colours, brands, art_digest]).encode()).hexdigest()[:8]
         for gname, gal in (("plain", plain), ("broadcast", bcast)):
             ge = _cached(out / f"emb_{tag}_{gname}_{cfg}.npz",
                          lambda gal=gal: {b: emb.embed(gal[b]) for b in brands})
@@ -222,6 +239,8 @@ def main() -> int:
                     score_sets, (("open", open_set), ("region", region_set),
                                  ("pose", pose_set), ("open@pose", open_set),
                                  ("region~soft", region_set), ("pose~soft", pose_set))):
+                if hname and cname.endswith("~soft"):
+                    continue        # the penalty is in cosine units, z-scores are not
                 variants = {"image": None, "image+ocr": s.generic_ocr_min_similarity}
                 if gname == "broadcast":
                     variants |= {f"image+ocr@{t}": t for t in (0.7, 0.9)}
@@ -305,17 +324,41 @@ def main() -> int:
     (out / "audit_index.json").write_text(json.dumps([int(i) for i in pick]))
     best = max((k for k in results if k.count("|") == 3 and k.endswith("|open")),
                key=lambda k: results[k]["with_artwork"]["top1"] or 0)
-    wrong = [i for i, p in enumerate(sheets[best]) if p != crops[i].label and has_art[i]]
+    head = HEADLINE if HEADLINE in sheets else best
+    wrong = [i for i, p in enumerate(sheets[head]) if p != crops[i].label and has_art[i]
+             and (pose_set[i] is not None or "pose" not in head)]
     contact_sheet(out, [crops[i] for i in wrong[:200]],
-                  [f"{crops[i].label}>{sheets[best][i]}" for i in wrong[:200]], "errors_best.jpg")
+                  [f"{crops[i].label}>{sheets[head][i]}" for i in wrong[:200]], "errors_headline.jpg")
+
+    # abstention: reject when the winner's margin is small. Crops of brands with no
+    # artwork stand in for "not one of our brands" (a proxy: few, one kit maker).
+    reject = {}
+    tag2, gname2 = HEADLINE.split("|")[0], HEADLINE.split("|")[1]
+    if (tag2, gname2) in raw_by:
+        raw = raw_by[(tag2, gname2)]
+        pen = s.generic_prior_outside_penalty if s.generic_prior_outside_penalty >= 0 else None
+        ds = [decide(raw[i], brands, pose_set[i] or open_set[i], outside_penalty=pen)
+              for i in range(len(crops))]
+        known = [i for i in range(len(crops)) if has_art[i] and pose_set[i] is not None]
+        proxy = [i for i in range(len(crops)) if not has_art[i]]
+        for q in (0.0, 0.5, 0.8, 0.9):
+            thr = float(np.quantile([ds[i].margin for i in proxy], q)) if proxy and q else 0.0
+            acc_ = [i for i in known if ds[i].margin > thr]
+            reject[f"proxy_rejected={q}"] = {
+                "margin": round(thr, 4), "kept": round(len(acc_) / len(known), 4),
+                "correct_and_kept": round(sum(ds[i].brand == crops[i].label for i in acc_) / len(known), 4),
+                "precision_kept": round(sum(ds[i].brand == crops[i].label for i in acc_) / len(acc_), 4)
+                if acc_ else None, "proxy_n": len(proxy), "known_n": len(known)}
+        for k, v in reject.items():
+            print(f"  reject {k:24} {v}")
 
     report = {"crops": len(crops), "brands_with_artwork": brands, "no_artwork": missing,
               "words": words, "best": best, "settings": {
                   "sizes_px": s.generic_gallery_sizes_px, "per_size": s.generic_gallery_per_size,
                   "top_k": s.generic_gallery_top_k, "ocr_min_similarity": s.generic_ocr_min_similarity,
                   "every_n": args.every_n, "min_conf": args.min_conf, "kit": args.kit},
-              "results": results, "norm_sweep": sweep,
-              "prior_sweep": prior_sweep}
+              "headline": HEADLINE, "results": results, "norm_sweep": sweep,
+              "prior_sweep": prior_sweep, "reject_curve": reject}
     (out / "report.json").write_text(json.dumps(report, indent=1))
     print(f"\nbest: {best}  -> {results[best]['with_artwork']['top1']}\nwrote {out}")
     return 0

@@ -2,7 +2,10 @@
 
 > Thiết kế và lý do nằm ở [doc 10](10-generic-cold-start-platform.md). File này chỉ trả lời: **làm gì, theo thứ tự nào, khi nào thì biết là xong, và cần gì từ bạn.**
 >
-> **Trạng thái 2026-12-09 (E0):** Phase 0 đã chạy, xem [doc 14](14-e0-day0-matcher.md). Ngực/lưng 0,78 (CI 0,71–0,83) với prior mềm theo pose, nên **G0 = dải 70–85%**: làm tiếp, Phase 2 là điều kiện trước khi bán day-0. Kết luận còn chờ đo trên trận đầy đủ chưa xem.
+> **Trạng thái 2026-12-09 (E0):** Phase 0 đã chạy, xem [doc 14](14-e0-day0-matcher.md).
+> - Ngực/lưng 0,78 với prior mềm theo pose; CI theo block 0,59–0,83; macro theo brand 0,52. E0 chưa có đội kia/none.
+> - **G0: quanh 70%, chưa phân định.** Chắc chắn: chưa bán day-0.
+> - Thứ tự Phase 2/4 chờ đo trên trận đầy đủ chưa xem, có đội kia và nhãn người (doc 14 §7).
 >
 > **Trạng thái 2026-12-09 (3a):** Phase 3a đang làm trên nhánh `feat/generic-platform`. Backend (schema, validator, API, pack Super League và Bradford) và màn onboarding `/registry` đã xong, xem [doc 13](13-registry-packs.md). 3a.4 chưa làm.
 >

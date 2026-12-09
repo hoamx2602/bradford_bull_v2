@@ -85,13 +85,18 @@ def partial_similarity(word: str, text: str) -> float:
                for i in range(len(text) - len(word) + 1))
 
 
-def brand_words(name: str, logo_texts: list[list[str]]) -> list[str]:
-    """Words that identify a brand: its name's tokens and the text on its logo files."""
+def brand_words(name: str, logo_texts: list[list[str]], min_logo_token: int = 3) -> list[str]:
+    """Words that identify a brand: its name's tokens and the text on its logo files.
+
+    Tokens read from the logo artwork need `min_logo_token` characters: OCR of
+    stylised artwork yields fragments ("M", "TH", "IN") that then match other
+    brands' text. Tokens of the brand's own name are kept at any length ("EM")."""
     words = set(tokens(name)) | {norm(name)}
     for texts in logo_texts:
         for t in texts:
-            words |= set(tokens(t))
-            words.add(norm(t))
+            words |= {w for w in tokens(t) if len(w) >= min_logo_token}
+            if len(norm(t)) >= min_logo_token:
+                words.add(norm(t))
     return sorted(w for w in words if w and w not in _STOP and not w.isdigit())
 
 

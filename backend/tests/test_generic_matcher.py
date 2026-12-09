@@ -216,3 +216,60 @@ def test_soft_prior_keeps_a_strong_brand_outside_the_set():
     assert decide(sc, brands, ["inside"], outside_penalty=0.05).brand == "boundary"
     assert decide(sc, brands, ["inside"], outside_penalty=0.10).brand == "inside"  # weak lead: prior wins
     assert decide(sc, brands, ["boundary", "inside"], outside_penalty=0.05).brand == "boundary"
+
+
+def test_block_bootstrap_is_wider_than_wilson_for_correlated_crops():
+    from app.generic.evaluate import block_bootstrap_ci, wilson
+
+    # 10 blocks of 20 near-identical crops each: 7 blocks right, 3 wrong
+    hits = [b < 7 for b in range(10) for _ in range(20)]
+    groups = [("H", b) for b in range(10) for _ in range(20)]
+    lo_b, hi_b = block_bootstrap_ci(hits, groups)
+    lo_w, hi_w = wilson(sum(hits), len(hits))
+    assert hi_b - lo_b > 2 * (hi_w - lo_w)
+    assert block_bootstrap_ci([], []) is None
+
+
+def test_summary_reports_macro_brand_accuracy():
+    crops = [Crop("A", i, i * 10.0, [0, 0, 40, 40], "a", 0.9, 40.0) for i in range(9)]
+    crops.append(Crop("A", 9, 90.0, [0, 0, 40, 40], "b", 0.9, 40.0))
+    s = summarise(crops, ["a"] * 10, ["image"] * 10)
+    assert s["top1"] == 0.9 and s["macro_brand"] == 0.5 and s["blocks"] == 10
+
+
+def test_logo_ocr_fragments_are_not_brand_words():
+    words = ocr.brand_words("Romantica", [["Romantica", "BEDS TO FALL IN LOVE WITH", "M", "TH"]])
+    assert "ROMANTICA" in words and "BEDS" in words
+    assert not {"M", "TH", "IN", "TO"} & set(words)
+    assert "EM" in ocr.brand_words("EM Workwear", [["M"]])       # own name kept at any length
+
+
+def test_match_fact_takes_the_nearest_fact_of_the_same_brand():
+    from app.generic.evaluate import match_fact
+
+    c = Crop("H", 0, 5.0, [950, 530, 970, 550], "mcp", 0.9, 20.0)   # centre (960, 540)
+    facts = [
+        {"t": 5.0, "cx": 0.5, "cy": 0.5, "zone": "back-top", "brandKey": "mcp"},
+        {"t": 5.0, "cx": 0.502, "cy": 0.5, "zone": "abdomen", "brandKey": "mcp"},
+        {"t": 5.0, "cx": 0.5, "cy": 0.5, "zone": "chest-l", "brandKey": "klg"},     # other brand
+        {"t": 5.5, "cx": 0.5, "cy": 0.5, "zone": "sock-l", "brandKey": "mcp"},      # other time
+    ]
+    assert match_fact(c, facts, 1920, 1080)["zone"] == "back-top"
+    assert match_fact(c, facts, 1280, 720) is None          # same box, wrong frame size
+
+
+def test_soft_prior_recovers_a_logo_pose_put_in_the_neighbouring_zone():
+    """Mechanism of design/14 §5.3 on the shipped pack: the wearer-right upper-chest
+    patch seen from the front is often given the viewer-left SHOULDER zone, whose
+    candidate set does not contain it."""
+    from app.config import REGISTRY_DIR
+    from app.generic.registry import load_registry
+
+    reg = load_registry(REGISTRY_DIR)
+    regions = reg.regions_for_zone("bradford_bulls", "shoulder-l")
+    cands = reg.region_candidates("bradford_bulls", "home", regions)
+    assert "romantica" not in cands and "atm" in cands
+    brands = ["atm", "romantica"]
+    sc = np.array([0.20, 0.27])                   # the crop clearly looks like the patch
+    assert decide(sc, brands, cands).brand == "atm"                        # hard: lost
+    assert decide(sc, brands, cands, outside_penalty=0.03).brand == "romantica"

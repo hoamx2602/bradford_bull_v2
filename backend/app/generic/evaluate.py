@@ -3,7 +3,10 @@
 - sample_crops: logo crops + labels from a per-frame detection dump and its video.
   Labels are the specialist detector's classes at high confidence (a pseudo-label;
   its precision is audited by eye, see docs/design/14).
-- summarise: top-1 accuracy overall, by crop size, by brand and by decision source.
+- summarise: top-1 accuracy overall, by crop size, by brand and by decision source,
+  with a Wilson interval (crops independent) and a block-bootstrap interval
+  (crops of the same clip within `block_s` seconds resampled together: crops of
+  one logo a few frames apart are not independent evidence).
 """
 from __future__ import annotations
 
@@ -13,6 +16,7 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
 from app.config import normalize_class
@@ -30,6 +34,29 @@ class Crop:
     conf: float
     short_px: float
     file: str = ""
+
+
+def frame_size(video: Path) -> tuple[int, int]:
+    import cv2
+
+    cap = cv2.VideoCapture(str(video))
+    try:
+        return int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    finally:
+        cap.release()
+
+
+def match_fact(c: Crop, facts: list[dict], w: int, h: int,
+               dt: float = 0.02, dxy: float = 0.01) -> dict | None:
+    """The pipeline fact of the same detection as crop `c`: same time (`dt` s),
+    centre within `dxy` of the frame size, same brand, with a pose zone; the
+    nearest one when several qualify. `w`, `h`: the video's frame size."""
+    cx, cy = (c.box[0] + c.box[2]) / 2 / w, (c.box[1] + c.box[3]) / 2 / h
+    near = [(abs(f["cx"] - cx) + abs(f["cy"] - cy), f) for f in facts
+            if f.get("zone") and "cx" in f and "cy" in f and abs(f["t"] - c.t) < dt
+            and abs(f["cx"] - cx) < dxy and abs(f["cy"] - cy) < dxy
+            and normalize_class(f.get("brandKey", "")) == c.label]
+    return min(near, key=lambda x: x[0])[1] if near else None
 
 
 def size_bucket(short_px: float) -> str:
@@ -91,8 +118,25 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
     return round(c - h, 4), round(c + h, 4)
 
 
+def block_bootstrap_ci(hits: list[bool], groups: list[tuple], n: int = 2000,
+                       seed: int = 0) -> tuple[float, float] | None:
+    """95 % percentile interval of the hit rate when whole groups are resampled."""
+    if not hits:
+        return None
+    by: dict[tuple, list[bool]] = defaultdict(list)
+    for h, g in zip(hits, groups):
+        by[g].append(h)
+    k = np.array([sum(v) for v in by.values()], dtype=float)
+    m = np.array([len(v) for v in by.values()], dtype=float)
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(k), size=(n, len(k)))
+    rates = k[idx].sum(1) / m[idx].sum(1)
+    lo, hi = np.percentile(rates, [2.5, 97.5])
+    return round(float(lo), 4), round(float(hi), 4)
+
+
 def summarise(crops: list[Crop], preds: list[str | None], sources: list[str],
-              scope: list[bool] | None = None) -> dict:
+              scope: list[bool] | None = None, block_s: float = 5.0) -> dict:
     """Top-1 accuracy of `preds` against crop labels; `scope` masks crops in."""
     scope = scope or [True] * len(crops)
     rows = [(c, p, s) for c, p, s, keep in zip(crops, preds, sources, scope) if keep]
@@ -105,8 +149,12 @@ def summarise(crops: list[Crop], preds: list[str | None], sources: list[str],
         by["brand"][c.label].append(r)
         by["source"][s].append(r)
         by["clip"][c.clip].append(r)
-    hits = sum(c.label == p for c, p, _ in rows)
-    return {"n": len(rows), "top1": acc(rows), "ci95": wilson(hits, len(rows)),
+    hit = [c.label == p for c, p, _ in rows]
+    per_brand = [acc(rs) for rs in by["brand"].values()]
+    return {"n": len(rows), "top1": acc(rows), "ci95": wilson(sum(hit), len(rows)),
+            "ci95_block": block_bootstrap_ci(hit, [(c.clip, int(c.t // block_s)) for c, _, _ in rows]),
+            "blocks": len({(c.clip, int(c.t // block_s)) for c, _, _ in rows}),
+            "macro_brand": round(sum(per_brand) / len(per_brand), 4) if per_brand else None,
             **{k: {g: {"n": len(rs), "top1": acc(rs)} for g, rs in sorted(v.items())}
                for k, v in by.items()}}
 

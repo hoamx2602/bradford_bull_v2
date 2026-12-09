@@ -4,11 +4,12 @@
 >
 > **Câu hỏi:** một CLB mới chỉ có Club Pack (file logo, ảnh kit, bảng brand→slot), chưa có video nào. Nhận dạng đúng brand được bao nhiêu?
 >
-> **Trả lời [ĐO-DA]:** cấu hình thực tế tốt nhất là SigLIP 2, gallery broadcast, prior mềm theo vùng ước lượng từ pose.
-> - Top-1 ngực/lưng: **0,78** (95% CI 0,71–0,83, n = 181).
-> - Top-1 mọi vị trí: **0,73** (0,68–0,77, n = 347).
+> **Trả lời [ĐO-DA]:** cấu hình thực tế tốt nhất là SigLIP 2, gallery broadcast, prior mềm theo vùng ước lượng từ pose. Cấu hình này được cố định trước khi chạy (`HEADLINE` trong script).
+> - Top-1 ngực/lưng: **0,78**, n = 181 crop. Nhưng số crop này chỉ đến từ 9 block 5 giây của 2 clip, 88% thuộc clip H. CI bootstrap theo block là **0,59–0,83**; Wilson 0,71–0,83 coi các crop là độc lập nên quá hẹp.
+> - Tính đều theo brand (macro): **0,52**. Romantica 0/17, Aon 1/36.
+> - Top-1 mọi vị trí: 0,73 (block CI 0,64–0,76, n = 347).
 >
-> **G0: dải 70–85%.** Theo doc 11, vẫn làm tiếp, nhưng **chưa bán day-0**. Phase 2 (matcher học) là điều kiện trước khi bán. Với khách, cam kết hiện tại là "trận 1 + 30 phút QA". Lý do, và vì sao con số thật có thể thấp hơn, xem §6.
+> **G0: quanh ngưỡng 70%, chưa phân định.** CI phủ cả dải < 70% lẫn 70–85%, và E0 còn dễ hơn bài toán thật (§6). Kết luận chắc chắn được là: **chưa bán day-0**; với khách, cam kết hiện tại là "trận 1 + 30 phút QA". **Chưa dùng số này để quyết thứ tự Phase 2 và Phase 4**; muốn quyết thì phải đo trên trận đầy đủ chưa xem, có đội kia và nhãn người (§7).
 
 ---
 
@@ -47,18 +48,22 @@ Mã nguồn: `app/generic/gallery.py`, `ocr.py`, `matcher_b0.py`, `evaluate.py`;
 
 ## 3. Kết quả [ĐO-DA]
 
-Script: `scripts/e0_constrained.py`. Kết quả: `DATA_ROOT/results/e0_2026-12-09/report.json`. Mọi số là top-1 trên crop có artwork, kèm Wilson 95% CI.
+Script: `scripts/e0_constrained.py`. Kết quả: `DATA_ROOT/results/e0_2026-12-09/report.json`. Mọi số là top-1 trên crop có artwork. Trong ngoặc là 95% CI bootstrap theo block: các crop cùng clip trong cùng 5 giây được lấy mẫu lại cùng nhau, vì crop cách nhau vài frame của cùng một logo không phải bằng chứng độc lập. `report.json` có cả Wilson CI.
 
 **SigLIP 2, gallery broadcast:**
 
-| Ràng buộc | Mọi vị trí | Ngực/lưng (G0) |
-|---|---|---|
-| `open`, 717 crop | 0,62 (0,58–0,65) | 0,64 (0,59–0,69), n = 340 |
-| `region` oracle, cứng | 0,72 (0,69–0,75) | 0,78 (0,73–0,82) |
-| *cùng 347 crop có pose:* | | |
-| `open` | 0,69 (0,64–0,74) | 0,72 (0,65–0,78), n = 181 |
-| `pose`, lọc cứng | 0,67 (0,62–0,72) | 0,67 (0,60–0,73) |
-| **`pose`, prior mềm 0,03** | **0,73 (0,68–0,77)** | **0,78 (0,71–0,83)** |
+| Ràng buộc | Mọi vị trí | Ngực/lưng (G0) | Ngực/lưng, macro theo brand |
+|---|---|---|---|
+| `open`, 717 crop (5 clip, 23 block) | 0,62 (0,50–0,69) | 0,64 (0,49–0,73), n = 340 | 0,40 |
+| `region` oracle, cứng | 0,72 (0,64–0,77) | 0,78 (0,67–0,85) | 0,53 |
+| *cùng 347 crop có pose (G, H; 10 block):* | | | |
+| `open` | 0,69 (0,63–0,73) | 0,72 (0,59–0,76), n = 181 | 0,48 |
+| `pose`, lọc cứng | 0,67 (0,54–0,71) | 0,67 (0,46–0,74) | 0,46 |
+| **`pose`, prior mềm 0,03** | **0,73 (0,64–0,76)** | **0,78 (0,59–0,83)** | **0,52** |
+
+Ngực/lưng theo clip, prior mềm: G 0,48 (n = 21), H 0,82 (n = 160).
+
+**Tập có pose bị lệch về crop dễ:** chỉ gồm detection mà pipeline giữ lại, tức đã qua team filter và ngưỡng của pipeline (G 36/160 crop, H 317/394). Trên tập này `open` đạt 0,72; trên phần ngực/lưng còn lại chỉ đạt 0,55 (số của review 02). Vì vậy 0,78 không ngoại suy được cho mọi crop.
 
 **Theo cỡ logo** (`open`, cạnh ngắn của box ở độ phân giải gốc):
 
@@ -95,8 +100,8 @@ Nhóm kém nhầm vì cùng một cơ chế, xem §5.4.
 Contact sheet `audit_labels.jpg` (100 crop ngẫu nhiên, seed 0) đã được xem bằng mắt:
 - **0 crop nhãn sai rõ ràng;** 6 crop quá nhỏ để phán (#1, 5, 6, 14, 28, 59).
 - Nếu tính cả 6 crop đó là sai, precision của pseudo-label ≥ 0,94 (Wilson 0,88–0,97).
-- Sheet lỗi `errors_best.jpg` cho thấy một loại lỗi nhãn có hệ thống: **logo CLB St Helens bị gán `top_notch`** (ít nhất 6 crop ở clip G). Những crop đó tính là lỗi của matcher, nên con số ở §3 hơi thấp hơn thật.
-- **Chưa có nhãn người.** Doc 11 yêu cầu audit 100 crop trước khi chốt; người dùng cần duyệt 100 crop đó (`audit_index.json`).
+- Sheet lỗi (bản đầu, cấu hình `open`) cho thấy một loại lỗi nhãn có hệ thống: **logo CLB St Helens bị gán `top_notch`** (ít nhất 6 crop ở clip G). Những crop đó tính là lỗi của matcher, nên con số ở §3 hơi thấp hơn thật.
+- **Chưa có nhãn người.** Doc 11 yêu cầu audit 100 crop trước khi chốt; người dùng cần duyệt 100 crop đó (`audit_index.json`). Lỗi của cấu hình headline nằm ở `errors_headline.jpg`.
 
 ## 5. Cơ chế tìm ra và cách sửa (theo CLAUDE.md §7)
 
@@ -118,13 +123,27 @@ Mỗi mục dưới đây có unit test tổng hợp trong `tests/test_generic_m
 
 ### 5.3 Vùng từ pose là ước lượng: dùng prior mềm, không lọc cứng
 
-- **Cơ chế:** zone pose thô. Logo nằm gần ranh giới hai slot rơi vào zone bên cạnh, và lọc cứng khi đó loại luôn brand đúng.
-  - Tập ứng viên từ pose chứa brand đúng ở **299/353 crop (85%)**.
-  - Romantica (ngực trên phải) bị gán `shoulder-l` ở 12/17 crop.
-  - MCP có crop bị gán `abdomen` hoặc `shoulder` do pose nhầm mặt trước và mặt sau.
+- **Cơ chế:** zone pose là ước lượng có sai số. Khi zone sai, lọc cứng loại luôn brand đúng.
+  - Tập ứng viên từ pose chứa brand đúng ở **295/347 crop có artwork (85%)**.
+  - Hai kiểu zone sai:
+    - nhầm mặt trước và mặt sau: MCP ở lưng bị gán `abdomen` hoặc `shoulder`;
+    - logo nằm gần ranh giới hai zone: Romantica ở ngực trên phải bị gán `shoulder-l` ở 12/17 crop.
   - Vì vậy lọc cứng theo pose **thấp hơn** không lọc: 0,67 so với 0,69.
+- **Lợi ích đến từ đâu** (top-1 theo brand trên 347 crop có pose):
+
+  | Brand | Không lọc | Lọc cứng | Prior mềm |
+  |---|---|---|---|
+  | MCP (n = 69) | 0,96 | 0,70 | 0,96 |
+  | ACS (n = 51) | 0,57 | 0,71 | 0,73 |
+  | Top Notch (n = 41) | 0,88 | 0,90 | 0,93 |
+  | Romantica (n = 17) | 0 | 0 | 0 |
+
+  - Prior mềm giữ được MCP khi zone sai, mà vẫn giữ phần lợi của prior với ACS.
+  - Romantica không được cứu: zone sai nhưng ảnh cũng không nhận ra (§5.4).
 - **Sửa:** `decide(..., outside_penalty=p)` trừ `p` vào điểm của brand ngoài tập, thay vì loại. Đây đúng là π(b|t,k,s) của doc 10 §3.2: một prior, không phải bộ lọc.
-- **Test:** `test_soft_prior_keeps_a_strong_brand_outside_the_set`.
+- **Test:**
+  - `test_soft_prior_keeps_a_strong_brand_outside_the_set`: phép tính;
+  - `test_soft_prior_recovers_a_logo_pose_put_in_the_neighbouring_zone`: cơ chế trên pack thật. Zone `shoulder-l` không chứa Romantica; lọc cứng làm mất brand đó, prior mềm thì không.
 - **Độ nhạy** (`report.json` → `prior_sweep`), vùng từ pose, SigLIP 2:
 
   | p | 0 | 0,005 | 0,01 | 0,02 | **0,03** | 0,05 | 0,08 | cứng |
@@ -132,7 +151,8 @@ Mỗi mục dưới đây có unit test tổng hợp trong `tests/test_generic_m
   | Mọi vị trí | 0,69 | 0,72 | 0,73 | 0,73 | **0,73** | 0,73 | 0,71 | 0,67 |
   | Ngực/lưng | 0,72 | 0,77 | 0,77 | 0,78 | **0,78** | 0,77 | 0,75 | 0,67 |
 
-  Đường gần phẳng từ 0,005 đến 0,05; SigLIP v1 cũng phẳng từ 0,02 đến 0,05. Chọn **0,03**, giữa vùng phẳng, không phải đỉnh.
+  Đường gần phẳng từ 0,005 đến 0,05; SigLIP v1 cũng phẳng từ 0,02 đến 0,05. Chọn **0,03**, giữa vùng phẳng của cả hai model.
+  - `p` được chọn trên chính các crop báo cáo. Ở ngực/lưng, 0,03 trùng đỉnh (0,02 cũng vậy), nhưng mọi giá trị từ 0,005 đến 0,05 chỉ chênh ≤ 0,01, nên ảnh hưởng của việc chọn này nhỏ.
 - **Đối chứng cho cơ chế:** với vùng oracle (luôn đúng), lọc cứng nhỉnh hơn prior mềm (0,72 so với 0,71). Prior mềm chỉ có lợi khi vùng là ước lượng có sai số, đúng như cơ chế dự đoán.
 - **Giới hạn:** `p` đo bằng đơn vị cosine của SigLIP 2. Đổi model thì phải đo lại.
 
@@ -154,8 +174,19 @@ Mỗi mục dưới đây có unit test tổng hợp trong `tests/test_generic_m
 
 ## 6. Vì sao chưa bán day-0, và con số thật có thể khác
 
-1. **Vùng ước lượng mới đo trên 2 clip highlight (G, H).** Chưa đo trên trận đầy đủ, nơi góc camera rộng và logo nhỏ nhiều hơn.
+Review độc lập 02 (`bradford_bulls_research/notes/2026-12-09_review-02-e0-matcher.md`) đã tính lại các số chính từ cache và khớp đúng. Review chỉ ra rằng bản đầu của doc này kết luận quá mức: bản đó xếp G0 vào dải 70–85% bằng Wilson CI. Các điểm dưới đây gồm cả phát hiện của review.
+
+1. **Vùng ước lượng mới đo trên 2 clip highlight (G, H), 9 block thời gian ở ngực/lưng.** Tập này lệch về crop dễ (§3). Chưa đo trên trận đầy đủ, nơi góc camera rộng và logo nhỏ nhiều hơn.
 2. **Không có đối thủ trong tập.** Detector RF-DETR chỉ biết 18 class của Bradford, nên logo đội kia gần như không vào E0. Khi chạy thật với localizer class-agnostic (Phase 1), tập ứng viên phải có "đội kia" và "none". Bài toán khó hơn, và độ chính xác sẽ thấp hơn.
+   - Proxy: dùng 24 crop của brand không có artwork (Ellgren) làm "không phải brand của mình", và đặt ngưỡng từ chối theo margin (`report.json` → `reject_curve`). Kết quả [ĐO-DA]:
+
+     | Proxy bị loại | Crop được giữ | Đúng và được giữ | Precision trên crop được giữ |
+     |---|---|---|---|
+     | 0% | 99% | 0,73 | 0,73 |
+     | 80% | 76% | 0,64 | 0,84 |
+     | 90% | 71% | 0,61 | 0,85 |
+
+   - Proxy này nhỏ và chỉ là một hãng may. Với lớp "none" thật, ngực/lưng nhiều khả năng còn khoảng 0,60–0,70 [SL] (ước lượng của review 02), tức dưới ngưỡng 70%.
 3. **Chỉ áo sân nhà, chỉ một CLB, một đài.** Kit khách và CLB khác chưa đo (LOCO, doc 11 §0).
 4. **Nhãn là pseudo-label.** Có lỗi nhãn hệ thống (logo St Helens, §4); chưa có nhãn người.
 5. **Có chẩn đoán trên chính dữ liệu đánh giá.** Bốn sửa đổi ở §5 được tìm ra khi xem lỗi trên chính 5 clip này. Mỗi sửa đổi có cơ chế và test tổng hợp, nhưng con số §3 vẫn là số **sau chẩn đoán**. Đánh giá sạch cần clip chưa xem: trận đầy đủ người dùng sẽ chọn.
@@ -163,14 +194,16 @@ Mỗi mục dưới đây có unit test tổng hợp trong `tests/test_generic_m
 
 ## 7. Việc tiếp
 
-| Việc | Vì sao | Cần gì |
-|---|---|---|
-| Chạy E0 trên ≥ 1 trận đầy đủ chưa xem, có kit khách | Đánh giá sạch (mục 5 ở §6) | Người dùng chọn trận |
-| Người duyệt 100 crop `audit_labels.jpg` | Chốt precision nhãn | 10 phút |
-| Thêm "đội kia/none" vào tập ứng viên, đo false accept | Mục 2 ở §6 | Phase 1 localizer, hoặc crop đối thủ dán nhãn tay |
-| Ngưỡng từ chối theo margin + OCR | Báo "không chắc" thay vì đoán sai; OCR đúng 0,97 khi có chữ | Làm sau khi có đối thủ trong tập |
-| Matcher học (Phase 2) | Logo chữ < 30 px (§5.4) | Dataset đa CLB (T1, máy Windows) |
-| Club cung cấp artwork còn thiếu | Ellgren, logo CLB, Romantica bản đen | Hỏi club |
+Theo thứ tự ưu tiên:
+
+| # | Việc | Vì sao | Cần gì |
+|---|---|---|---|
+| 1 | Dán nhãn tay khoảng 200 crop logo đội kia ở G, H; đo false accept và AUROC với ngưỡng margin | Đúng câu hỏi G0 của doc 11 (mục 2 ở §6) | Khoảng 1 giờ dán nhãn |
+| 2 | Chạy E0 trên ≥ 1 trận đầy đủ chưa xem, có kit khách, pose và nhãn người, rồi mới chốt G0 và thứ tự Phase 2/4 | Đánh giá sạch (mục 5 ở §6) | Người dùng chọn trận |
+| 3 | Người duyệt 100 crop `audit_labels.jpg` | Chốt precision nhãn | 10 phút |
+| 4 | Romantica: đối chiếu artwork với áo thật; xem slot ngực trên có cần thêm zone vai làm anchor không | 0/17 ở mọi cấu hình | Ảnh áo thật hoặc club xác nhận |
+| 5 | Matcher học (Phase 2) | Logo chữ < 30 px (§5.4) | Dataset đa CLB (T1, máy Windows) |
+| 6 | Club cung cấp artwork còn thiếu | Ellgren, logo CLB, Romantica bản đen | Hỏi club |
 
 ## 8. Tái lập
 
@@ -180,5 +213,11 @@ conda run -n bradford_bulls_rfdetr python scripts/e0_constrained.py
 ```
 
 - Lần đầu khoảng 15 phút trên M-series: NaFlex chạy trên CPU vì MPS thiếu một op.
-- Crop, OCR và embedding được cache trong thư mục output. Cache gallery có khoá theo cấu hình (cỡ, số bản, mono, motion, cast, màu nền).
-- Đổi `GENERIC_GALLERY_*` thì gallery được render lại.
+- Crop, OCR và embedding của crop được cache trong thư mục output.
+  - `crops_params.json` ghi `every_n`, `min_conf`, `pad` và danh sách clip. Nếu tham số khác cache, script dừng thay vì dùng lại crop cắt theo cách khác.
+- Cache embedding gallery có khoá theo:
+  - cấu hình `GENERIC_GALLERY_*`;
+  - màu nền;
+  - nội dung file logo;
+  - mã nguồn `gallery.py`.
+- Fact pipeline được ghép với crop theo kích thước khung đọc từ video, chọn fact gần nhất, và bắt buộc cùng brand (`evaluate.match_fact`).
