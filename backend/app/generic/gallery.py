@@ -111,25 +111,93 @@ def _colour_cast(im: Image.Image, rng: np.random.Generator, strength: float) -> 
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
 
 
-def mono_variants(logo: Image.Image) -> list[Image.Image]:
-    """The logo's shape in single inks: white, black and its own dominant colour.
+def plate_colour(logo: Image.Image, min_area: float = 0.5,
+                 tol: float = 60.0) -> tuple[int, int, int] | None:
+    """The colour of a solid plate the artwork sits on (a badge, patch or box,
+    possibly rotated), or None. A plate is one colour covering at least
+    `min_area` of the logo's bounding box; a plain word mark covers much less,
+    so its ink is never taken for a plate."""
+    a = np.asarray(logo, dtype=np.float32)
+    opaque = a[..., 3] > 128
+    if not opaque.any():
+        return None
+    px = a[..., :3][opaque]
+    q = (px // 32).astype(np.int32)
+    keys, counts = np.unique(q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2], return_counts=True)
+    k = keys[counts.argmax()]
+    centre = px[(q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2]) == k].mean(axis=0)
+    near = np.abs(px - centre).max(axis=1) < tol
+    if near.sum() < min_area * opaque.size:
+        return None
+    return tuple(int(v) for v in px[near].mean(axis=0))  # type: ignore[return-value]
+
+
+def ink_mask(logo: Image.Image, min_contrast: float = 60.0) -> np.ndarray:
+    """Pixels that carry the mark: opaque, and when the artwork has a plate, also
+    different from the plate colour (the plate itself is not ink)."""
+    a = np.asarray(logo, dtype=np.float32)
+    mask = a[..., 3] > 128
+    plate = plate_colour(logo)
+    if plate is not None:
+        mask &= np.abs(a[..., :3] - np.array(plate)).max(axis=2) >= min_contrast
+    return mask
+
+
+def visible_share(logo: Image.Image, bg: tuple[int, int, int], min_contrast: float = 60.0) -> float:
+    """Share of the logo's opaque pixels that stand out from `bg`."""
+    a = np.asarray(logo, dtype=np.float32)
+    opaque = a[..., 3] > 128
+    if not opaque.any():
+        return 0.0
+    stand = np.abs(a[..., :3] - np.array(bg)).max(axis=2) >= min_contrast
+    return float((stand & opaque).sum() / opaque.sum())
+
+
+def solidity(mask: np.ndarray) -> float:
+    """Area of `mask` over the area of its convex hull: ~1 for a filled box,
+    disc or badge silhouette, well below 1 for lettering."""
+    import cv2
+
+    ys, xs = np.nonzero(mask)
+    if len(xs) < 3:
+        return 1.0
+    hull = cv2.convexHull(np.stack([xs, ys], 1).astype(np.int32))
+    area = cv2.contourArea(hull)
+    return float(min(1.0, mask.sum() / area)) if area > 0 else 1.0
+
+
+def mono_variants(logo: Image.Image, min_ink: float = 0.02, max_ink: float = 0.9,
+                  max_solidity: float = 0.7) -> list[Image.Image]:
+    """The logo's mark in single inks: white, black and its own dominant ink colour.
 
     Mechanism: a kit prints the variant that contrasts with the shirt (white Aon
     on a black kit, a dark word mark on a white patch), and clubs often supply
-    only one colour version. Recolouring the alpha mask covers the missing ones
-    from the shape alone."""
+    only one colour version. Recolouring the mark covers the missing ones from
+    its shape alone. The mark is `ink_mask`, not the alpha channel: artwork on an
+    opaque plate would otherwise recolour into a flat rectangle, a blank
+    reference that resembles every crop. No variants when the mark cannot be
+    separated from a plate (less than `min_ink` or more than `max_ink` of the
+    opaque area), or when the mark nearly fills its convex hull (`solidity` >
+    `max_solidity`): a badge silhouette in one ink is a blob, not a reference.
+    0.7 sits in the gap seen on the 20 Bradford logo files (design/14 §5.6):
+    lettering 0.14-0.56, silhouettes 0.78-1.0."""
     a = np.asarray(logo, dtype=np.float32)
-    mask = a[..., 3] > 128
+    opaque = a[..., 3] > 128
+    mask = ink_mask(logo)
+    share = mask.sum() / max(1, opaque.sum())
+    if not mask.any() or (plate_colour(logo) is not None and not min_ink <= share <= max_ink):
+        return []
+    if solidity(mask) > max_solidity:      # a silhouette in one ink is a featureless blob
+        return []
     inks = [(255, 255, 255), (0, 0, 0)]
-    if mask.any():
-        dom = tuple(int(v) for v in np.median(a[..., :3][mask], axis=0))
-        if all(max(abs(d - i) for d, i in zip(dom, ink)) > 60 for ink in inks):
-            inks.append(dom)
+    dom = tuple(int(v) for v in np.median(a[..., :3][mask], axis=0))
+    if all(max(abs(d - i) for d, i in zip(dom, ink)) > 60 for ink in inks):
+        inks.append(dom)
     out = []
     for ink in inks:
-        rgb = np.empty_like(a)
+        rgb = np.zeros_like(a)
         rgb[..., :3] = ink
-        rgb[..., 3] = a[..., 3]
+        rgb[..., 3] = np.where(mask, a[..., 3], 0)
         out.append(Image.fromarray(rgb.astype(np.uint8), "RGBA"))
     return out
 
@@ -207,15 +275,21 @@ def _jpeg(im: Image.Image, quality: int) -> Image.Image:
 def broadcastise(logo: Image.Image, backgrounds: list[tuple[int, int, int]],
                  sizes_px: list[int], per_size: int, seed: int = 0,
                  mono: bool = False, motion: float = 0.0, cast: float = 0.0,
-                 min_contrast: float = 60.0) -> list[Image.Image]:
-    """Renders of one logo file: every background x size x per_size view; with
+                 min_contrast: float = 60.0, min_visible: float = 0.05,
+                 max_solidity: float = 0.7) -> list[Image.Image]:
+    """Renders of one logo file: every background it is visible on
+    (`visible_share` >= `min_visible`) x size x per_size view; with
     `mono`, also its single-ink variants on every background they contrast with
-    (`min_contrast`, max channel difference); `motion`, `cast` as in render()."""
+    (`min_contrast`, max channel difference) and that are not solid blobs
+    (`max_solidity`, see mono_variants); `motion`, `cast` as in render()."""
     rng = np.random.default_rng(seed)
-    out = [render(logo, bg, s, rng, motion=motion, cast=cast) for bg in backgrounds for s in sizes_px
+    # a logo that hardly stands out from a background renders as a blank patch,
+    # which matches every pale/dark crop: skip that background for this file
+    visible = [bg for bg in backgrounds if visible_share(logo, bg, min_contrast) >= min_visible]
+    out = [render(logo, bg, s, rng, motion=motion, cast=cast) for bg in visible for s in sizes_px
            for _ in range(per_size)]
     if mono:
-        for v in mono_variants(logo):
+        for v in mono_variants(logo, max_solidity=max_solidity):
             ink = tuple(int(c) for c in np.asarray(v)[..., :3].reshape(-1, 3)[0])
             out += [render(v, bg, s, rng, motion=motion, cast=cast) for bg in backgrounds
                     if contrast(ink, bg) >= min_contrast for s in sizes_px]

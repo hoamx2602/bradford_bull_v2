@@ -423,6 +423,13 @@ class Settings(BaseSettings):
     # Broadcast white balance / lighting: random per-channel gains up to this
     # share (0.25 = a white shirt can render cream under floodlights).
     generic_gallery_cast: float = Field(default=0.25, ge=0, le=0.6)
+    # A logo file is not rendered on a kit colour that fewer than this share of
+    # its opaque pixels stand out from (blank references act as hubs).
+    generic_gallery_min_visible: float = Field(default=0.05, ge=0, le=1)
+    # No single-ink variant when the mark fills more than this share of its
+    # convex hull (badge silhouettes become blobs). 0.7 sits in the gap between
+    # lettering 0.14-0.56 and badges 0.78-1.0 on the Bradford files (design/14 §5.6).
+    generic_gallery_mono_max_solidity: float = Field(default=0.7, gt=0, le=1)
     # Per-match normalisation of brand scores (z-score per brand over the crops
     # of one match) against "hub" brands; matches with fewer crops are left raw.
     # 0 = off. Off by default: E0 2026-12-09 gave +7 pts on SigLIP v1 and -3 pts

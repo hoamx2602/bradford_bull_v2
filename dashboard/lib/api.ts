@@ -13,6 +13,7 @@ import type {
   RegistryIssue,
   RegistryCandidates,
   ClubUploadResult,
+  ClubArtefacts,
 } from './types'
 
 export const API_BASE =
@@ -349,4 +350,17 @@ export async function uploadClubPack(file: File): Promise<ClubUploadResult> {
   }
   if (res.status === 400) return { status: 'unusable', detail: (await res.json()).detail ?? res.statusText }
   return asJson(res)
+}
+
+export async function getArtefacts(club: string): Promise<ClubArtefacts> {
+  return asJson(await fetch(`${API_BASE}/api/registry/clubs/${encodeURIComponent(club)}/artefacts`))
+}
+
+export async function buildArtefacts(club: string): Promise<ClubArtefacts> {
+  return asJson(await fetch(`${API_BASE}/api/registry/clubs/${encodeURIComponent(club)}/artefacts`, { method: 'POST' }))
+}
+
+export function artefactReviewUrl(club: string, builtAt?: string): string {
+  // builtAt busts the browser cache after a rebuild
+  return `${API_BASE}/api/registry/clubs/${encodeURIComponent(club)}/artefacts/review.jpg${builtAt ? `?v=${encodeURIComponent(builtAt)}` : ''}`
 }

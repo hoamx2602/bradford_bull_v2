@@ -96,6 +96,9 @@ Các khóa chính của AnalysisResult:
 | `GET /api/registry/clubs/{club}/candidates?kit=home[&slot=chest_main][&on=2026-03-01]` | `{"brands": {brand: [slot, ...]}}`, kèm logo bắt buộc của giải |
 | `POST /api/registry/clubs` | multipart `file` = zip (`club.yaml` + `kits/` + `logos/`). 201 + cảnh báo; 422 + `issues` khi có lỗi; 400 khi zip không dùng được (không phải zip, đường dẫn không an toàn, quá giới hạn `REGISTRY_PACK_MAX_*`, không có `club.yaml`) |
 | `POST /api/registry/fixtures` | JSON FixturePack (`league`, `season`, `fixtures[]`). 201 / 422 như trên |
+| `GET /api/registry/clubs/{club}/artefacts[?on=]` | `{"club","validFrom","status"}`, `status` ∈ `missing`/`building`/`ready`/`failed`; `ready` kèm `summary` (`builtAt`, `backgrounds`, `renders`, `noArtwork`, `skippedFiles`) và `kitColours` (`{kit: [{rgb, lab}]}`); `failed` kèm `error` |
+| `POST /api/registry/clubs/{club}/artefacts[?on=]` | 202, dựng lại gallery, màu kit và sheet duyệt ở nền. Upload club pack thành công cũng tự dựng (`"artefacts": "building"` trong response 201) |
+| `GET /api/registry/clubs/{club}/artefacts/review.jpg[?on=]` | JPEG sheet duyệt gallery; 404 khi chưa dựng |
 
 ## Health
 

@@ -7,7 +7,7 @@
 > - **G0: quanh 70%, chưa phân định.** Chắc chắn: chưa bán day-0.
 > - Thứ tự Phase 2/4 chờ đo trên trận đầy đủ chưa xem, có đội kia và nhãn người (doc 14 §7).
 >
-> **Trạng thái 2026-12-09 (3a):** Phase 3a đang làm trên nhánh `feat/generic-platform`. Backend (schema, validator, API, pack Super League và Bradford) và màn onboarding `/registry` đã xong, xem [doc 13](13-registry-packs.md). 3a.4 chưa làm.
+> **Trạng thái 2026-12-09 (3a):** Phase 3a đang làm trên nhánh `feat/generic-platform`. Backend (schema, validator, API, pack Super League và Bradford), màn onboarding `/registry` và artefact 3a.4 đã xong, xem [doc 13](13-registry-packs.md) §9.
 >
 > **Trạng thái 2026-11-29: chưa bắt đầu** (`backend/app/generic/` chưa có). Các tiền đề ở §1 sau đợt review doc 01–09:
 > - **T1** (đồng bộ dataset + video full-match từ máy Windows): **chưa**. Đây cũng là chặn của 02b L9, 04b T10, 09b E1/E3.

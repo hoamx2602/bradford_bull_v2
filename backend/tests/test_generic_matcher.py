@@ -125,20 +125,43 @@ def test_vision_reads_a_clear_word():
 
 def test_mono_variants_cover_white_black_and_own_colour():
     logo = Image.new("RGBA", (40, 20), (0, 0, 0, 0))
-    ImageDraw.Draw(logo).rectangle([5, 5, 34, 14], fill=(200, 20, 20, 255))
+    for x in (4, 14, 24, 34):                               # four thin "letters"
+        ImageDraw.Draw(logo).rectangle([x, 5, x + 2, 14], fill=(200, 20, 20, 255))
     vs = G.mono_variants(logo)
-    inks = [tuple(np.asarray(v)[10, 20, :3]) for v in vs]
+    inks = [tuple(np.asarray(v)[10, 5, :3]) for v in vs]
     assert (255, 255, 255) in inks and (0, 0, 0) in inks and (200, 20, 20) in inks
     # shape kept: alpha unchanged
     assert all(np.array_equal(np.asarray(v)[..., 3], np.asarray(logo)[..., 3]) for v in vs)
 
 
-def test_mono_skips_low_contrast_backgrounds():
-    logo = Image.new("RGBA", (40, 20), (255, 255, 255, 255))
-    plain_only = G.broadcastise(logo, [(255, 255, 255)], [16], per_size=1, seed=0)
-    with_mono = G.broadcastise(logo, [(255, 255, 255)], [16], per_size=1, seed=0, mono=True)
-    # white ink on a white shirt is invisible -> skipped; black ink is added
-    assert len(with_mono) == len(plain_only) + 1
+def test_a_logo_invisible_on_a_background_is_not_rendered_there():
+    white = Image.new("RGBA", (40, 20), (255, 255, 255, 255))
+    on_white = G.broadcastise(white, [(255, 255, 255)], [16], per_size=1, seed=0, mono=True)
+    on_black = G.broadcastise(white, [(0, 0, 0)], [16], per_size=1, seed=0)
+    assert on_white == [] and len(on_black) == 1
+
+
+def test_mono_of_artwork_on_a_plate_recolours_the_mark_not_the_plate():
+    # black plate with a white word mark: the case that rendered flat rectangles
+    logo = Image.new("RGBA", (100, 40), (10, 10, 10, 255))
+    for x in (20, 40, 60):                                  # three white "letters"
+        ImageDraw.Draw(logo).rectangle([x, 8, x + 10, 32], fill=(250, 250, 250, 255))
+    assert G.plate_colour(logo) == (10, 10, 10)
+    vs = G.mono_variants(logo)
+    assert vs
+    for v in vs:
+        alpha = np.asarray(v)[..., 3] > 128
+        assert 0.1 < alpha.mean() < 0.4                 # the mark only, not the 100 % plate
+    # a plate with nothing separable on it gives no variant rather than a rectangle
+    assert G.mono_variants(Image.new("RGBA", (100, 40), (10, 10, 10, 255))) == []
+
+
+def test_no_single_ink_variant_of_a_solid_badge_silhouette():
+    badge = Image.new("RGBA", (80, 80), (0, 0, 0, 0))
+    ImageDraw.Draw(badge).ellipse([4, 4, 75, 75], fill=(20, 30, 90, 255))
+    ImageDraw.Draw(badge).ellipse([30, 30, 50, 50], fill=(240, 120, 20, 255))   # colour detail
+    assert G.solidity(np.asarray(badge)[..., 3] > 128) > 0.95
+    assert G.mono_variants(badge) == []
 
 
 def test_motion_blur_smears_a_point_into_a_line():

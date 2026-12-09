@@ -6,8 +6,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Nav from '@/components/nav'
-import { getRegistry, validateRegistry, getCandidates, uploadClubPack } from '@/lib/api'
-import type { RegistrySummary, RegistryIssue, RegistryCandidates, ClubUploadResult } from '@/lib/types'
+import {
+  getRegistry, validateRegistry, getCandidates, uploadClubPack,
+  getArtefacts, buildArtefacts, artefactReviewUrl,
+} from '@/lib/api'
+import type {
+  RegistrySummary, RegistryIssue, RegistryCandidates, ClubUploadResult, ClubArtefacts,
+} from '@/lib/types'
 
 const th: React.CSSProperties = {
   padding: '9px 12px', textAlign: 'left', fontSize: 10, fontWeight: 600,
@@ -77,6 +82,62 @@ function UploadResult({ r }: { r: ClubUploadResult }) {
     ? <div style={{ color: 'var(--c-spark)', fontSize: 13, marginBottom: 12 }}>Stored {r.club}, valid from {r.validFrom}.{r.issues.length ? ' Warnings below.' : ''}</div>
     : <div style={{ color: ERROR_RED, fontSize: 13, marginBottom: 12 }}>Rejected {r.club}: fix the errors below and upload again. Nothing was stored.</div>
   return <div>{head}{r.issues.length > 0 && <IssueTable issues={r.issues} />}</div>
+}
+
+function ArtefactsPanel({ club }: { club: string }) {
+  const [a, setA] = useState<ClubArtefacts | null>(null)
+  const [err, setErr] = useState('')
+
+  const refresh = useCallback(async () => {
+    if (!club) return
+    try { setA(await getArtefacts(club)); setErr('') } catch (e) { setErr(e instanceof Error ? e.message : String(e)) }
+  }, [club])
+  useEffect(() => { refresh() }, [refresh])
+  useEffect(() => {                       // poll while a build runs in the background
+    if (a?.status !== 'building') return
+    const t = setTimeout(refresh, 3000)
+    return () => clearTimeout(t)
+  }, [a, refresh])
+
+  const build = async () => {
+    try { setA(await buildArtefacts(club)) } catch (e) { setErr(e instanceof Error ? e.message : String(e)) }
+  }
+
+  if (err) return <div style={{ color: ERROR_RED, fontSize: 13 }}>{err}</div>
+  if (!a) return null
+  const s = a.summary
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 14, fontSize: 13 }}>
+        <span>Status: <b>{a.status}</b>{s ? ` · built ${s.builtAt.replace('T', ' ').slice(0, 16)} UTC` : ''}</span>
+        <button style={{ ...ghostBtn, opacity: a.status === 'building' ? 0.4 : 1 }} disabled={a.status === 'building'} onClick={build}>
+          {a.status === 'missing' ? 'Build' : 'Rebuild'}
+        </button>
+      </div>
+      {a.status === 'failed' && <div style={{ color: ERROR_RED, fontSize: 13 }}>{a.error}</div>}
+      {s && (
+        <>
+          <div style={{ fontSize: 12, color: 'var(--c-dim)', marginBottom: 10 }}>
+            {Object.keys(s.renders).length} brands, {Object.values(s.renders).reduce((x, y) => x + y, 0)} reference renders
+            {s.noArtwork.length > 0 && <span style={{ color: WARN_AMBER }}> · no artwork: {s.noArtwork.join(', ')}</span>}
+            {s.skippedFiles.length > 0 && <span style={{ color: WARN_AMBER }}> · unreadable: {s.skippedFiles.join(', ')}</span>}
+          </div>
+          {a.kitColours && Object.entries(a.kitColours).map(([kit, cols]) => (
+            <div key={kit} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, fontSize: 12 }}>
+              <span style={{ width: 60, color: 'var(--c-dim)' }}>{kit}</span>
+              {cols.map((c, i) => (
+                <span key={i} title={`rgb ${c.rgb.join(', ')} · Lab ${c.lab.join(', ')}`}
+                  style={{ width: 22, height: 22, borderRadius: 4, border: '1px solid var(--c-wire-s)', background: `rgb(${c.rgb.join(',')})` }} />
+              ))}
+            </div>
+          ))}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={artefactReviewUrl(club, s.builtAt)} alt={`Reference gallery of ${club}`}
+            style={{ marginTop: 12, maxWidth: '100%', borderRadius: 6, border: '1px solid var(--c-wire)' }} />
+        </>
+      )}
+    </div>
+  )
 }
 
 export default function RegistryPage() {
@@ -198,6 +259,17 @@ export default function RegistryPage() {
           </label>
         }>
           <IssueTable issues={shown} />
+        </Section>
+
+        <Section title="Club artefacts">
+          <p style={{ fontSize: 12, color: 'var(--c-dim)', marginBottom: 12 }}>
+            Built from the pack after an upload: kit colours and the reference gallery the day-0 matcher compares logos with.
+            Check each row: the logo, then renders from small to large.
+          </p>
+          <select value={club} style={{ width: 220, marginBottom: 12 }} onChange={e => { setClub(e.target.value); setKit(''); setCands(null) }}>
+            {summary?.clubs.map(c => <option key={c.club} value={c.club}>{c.name}</option>)}
+          </select>
+          <ArtefactsPanel club={club} />
         </Section>
 
         <Section title="Candidate brands">

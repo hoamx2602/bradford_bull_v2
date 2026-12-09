@@ -5,9 +5,10 @@
 > **Câu hỏi:** một CLB mới chỉ có Club Pack (file logo, ảnh kit, bảng brand→slot), chưa có video nào. Nhận dạng đúng brand được bao nhiêu?
 >
 > **Trả lời [ĐO-DA]:** cấu hình thực tế tốt nhất là SigLIP 2, gallery broadcast, prior mềm theo vùng ước lượng từ pose. Cấu hình này được cố định trước khi chạy (`HEADLINE` trong script).
-> - Top-1 ngực/lưng: **0,78**, n = 181 crop. Nhưng số crop này chỉ đến từ 9 block 5 giây của 2 clip, 88% thuộc clip H. CI bootstrap theo block là **0,59–0,83**; Wilson 0,71–0,83 coi các crop là độc lập nên quá hẹp.
+> - Top-1 ngực/lưng: **0,78**, n = 181 crop. Nhưng số crop này chỉ đến từ 9 block 5 giây của 2 clip, 88% thuộc clip H. CI bootstrap theo block là **0,61–0,84**; Wilson 0,72–0,84 coi các crop là độc lập nên quá hẹp.
 > - Tính đều theo brand (macro): **0,52**. Romantica 0/17, Aon 1/36.
-> - Top-1 mọi vị trí: 0,73 (block CI 0,64–0,76, n = 347).
+> - Top-1 mọi vị trí: 0,73 (block CI 0,67–0,77, n = 347).
+> - Số trên là sau ba sửa gallery của §5.6 (ngày 2026-12-09, lần chạy thứ hai); trước đó 0,779 và 0,726.
 >
 > **G0: quanh ngưỡng 70%, chưa phân định.** CI phủ cả dải < 70% lẫn 70–85%, và E0 còn dễ hơn bài toán thật (§6). Kết luận chắc chắn được là: **chưa bán day-0**; với khách, cam kết hiện tại là "trận 1 + 30 phút QA". **Chưa dùng số này để quyết thứ tự Phase 2 và Phase 4**; muốn quyết thì phải đo trên trận đầy đủ chưa xem, có đội kia và nhãn người (§7).
 
@@ -54,16 +55,16 @@ Script: `scripts/e0_constrained.py`. Kết quả: `DATA_ROOT/results/e0_2026-12-
 
 | Ràng buộc | Mọi vị trí | Ngực/lưng (G0) | Ngực/lưng, macro theo brand |
 |---|---|---|---|
-| `open`, 717 crop (5 clip, 23 block) | 0,62 (0,50–0,69) | 0,64 (0,49–0,73), n = 340 | 0,40 |
-| `region` oracle, cứng | 0,72 (0,64–0,77) | 0,78 (0,67–0,85) | 0,53 |
+| `open`, 717 crop (5 clip, 23 block) | 0,62 (0,50–0,69) | 0,66 (0,49–0,75), n = 340 | 0,41 |
+| `region` oracle, cứng | 0,72 (0,64–0,77) | 0,78 (0,67–0,85) | 0,57 |
 | *cùng 347 crop có pose (G, H; 10 block):* | | | |
-| `open` | 0,69 (0,63–0,73) | 0,72 (0,59–0,76), n = 181 | 0,48 |
-| `pose`, lọc cứng | 0,67 (0,54–0,71) | 0,67 (0,46–0,74) | 0,46 |
-| **`pose`, prior mềm 0,03** | **0,73 (0,64–0,76)** | **0,78 (0,59–0,83)** | **0,52** |
+| `open` | 0,70 (0,64–0,73) | 0,75 (0,57–0,80), n = 181 | 0,50 |
+| `pose`, lọc cứng | 0,67 (0,55–0,73) | 0,67 (0,47–0,75) | 0,46 |
+| **`pose`, prior mềm 0,03** | **0,73 (0,67–0,77)** | **0,78 (0,61–0,84)** | **0,52** |
 
 Ngực/lưng theo clip, prior mềm: G 0,48 (n = 21), H 0,82 (n = 160).
 
-**Tập có pose bị lệch về crop dễ:** chỉ gồm detection mà pipeline giữ lại, tức đã qua team filter và ngưỡng của pipeline (G 36/160 crop, H 317/394). Trên tập này `open` đạt 0,72; trên phần ngực/lưng còn lại chỉ đạt 0,55 (số của review 02). Vì vậy 0,78 không ngoại suy được cho mọi crop.
+**Tập có pose bị lệch về crop dễ:** chỉ gồm detection mà pipeline giữ lại, tức đã qua team filter và ngưỡng của pipeline (G 36/160 crop, H 317/394). Trên tập này `open` đạt 0,75; trên phần ngực/lưng còn lại chỉ đạt 0,55 (số của review 02). Vì vậy 0,78 không ngoại suy được cho mọi crop.
 
 **Theo cỡ logo** (`open`, cạnh ngắn của box ở độ phân giải gốc):
 
@@ -80,9 +81,9 @@ Logo ≥ 64 px thấp là do close-up bị motion blur nặng (clip G) và do lo
 
 | Nhóm | Brand (top-1) | Nhầm sang |
 |---|---|---|
-| Tốt | MCP 0,93; Paints & Lacquers 0,87; KLG 0,82; Top Notch 0,71 | |
+| Tốt | MCP 0,93; KLG 0,83; Paints & Lacquers 0,80; Top Notch 0,72 | |
 | Kém | Romantica 0,03 | ACS |
-| | Aon 0,11 | Top Notch, Cedar Court |
+| | Aon 0,10 | Top Notch, Cedar Court |
 | | ATM 0,10 | Chadwick Lawrence, Paints & Lacquers |
 
 Nhóm kém nhầm vì cùng một cơ chế, xem §5.4.
@@ -93,7 +94,7 @@ Nhóm kém nhầm vì cùng một cơ chế, xem §5.4.
 |---|---|---|
 | SigLIP v1 | Thấp hơn v2 ở mọi cấu hình có ràng buộc | |
 | Gallery `plain` (logo phẳng, không biến đổi) | Thấp hơn broadcast khoảng 0,27 ở `open` | |
-| OCR | Đọc được chữ ở 295/741 crop. Khi OCR thay quyết định (159 crop), đúng 0,97. Nhưng top-1 tổng **không tăng**: `image+ocr` 0,61 so với `image` 0,62 | Những crop OCR đọc được là crop to, rõ, mà ảnh vốn đã nhận đúng. OCR chỉ có ích khi cần độ chắc chắn của một quyết định (§7) |
+| OCR | Đọc được chữ ở 295/741 crop. Khi OCR thay quyết định (159 crop), đúng 0,97. Nhưng top-1 tổng **không tăng**: `image+ocr` 0,62, bằng `image` | Những crop OCR đọc được là crop to, rõ, mà ảnh vốn đã nhận đúng. OCR chỉ có ích khi cần độ chắc chắn của một quyết định (§7) |
 
 ## 4. Audit nhãn
 
@@ -172,6 +173,31 @@ Mỗi mục dưới đây có unit test tổng hợp trong `tests/test_generic_m
 - **Kết luận:** `GENERIC_MATCH_NORM_MIN_CROPS = 0` (tắt). Phải đo lại trên trận đầy đủ, nơi phân bố brand cân hơn.
   - Biến thể "trừ trung bình top-k" (CSLS) đã thử trước đó: chỉ đưa hub về hoà, không tách được, nên bỏ.
 
+### 5.6 Ảnh tham chiếu trống: logo trên tấm nền, logo vô hình, huy hiệu một màu
+
+Tìm ra khi xem sheet duyệt gallery của artefact 3a.4 ([doc 13 §9](13-registry-packs.md)), không phải khi xem lỗi E0.
+
+- **Cơ chế:** gallery tạo ba loại ảnh tham chiếu không còn hình logo.
+  - Artwork đặt trên tấm nền đặc (MNA, EM Workwear): bản một màu tô cả alpha, nên ra một hình chữ nhật trơn.
+  - Logo sáng trên nền kit sáng (logo trắng trên kem): gần như không thấy gì.
+  - Huy hiệu đặc (Paints & Lacquers): bản một màu ra một cục tròn.
+  - Ảnh trống giống mọi crop nhạt hoặc tối, nên làm hub. Lỗi xảy ra với bất kỳ CLB nào có artwork kiểu này, không riêng Bradford.
+- **Sửa** (`gallery.py`):
+  - `plate_colour` + `ink_mask`: một màu phủ ≥ 50 % khung logo là tấm nền; chỉ tô lại phần mực.
+  - `visible_share`: bỏ màu nền nếu < 5 % điểm ảnh của logo khác nền ≥ 60 (thang 0–255).
+  - `solidity`: không tạo bản một màu nếu phần mực lấp > 0,7 bao lồi. Trên 20 file logo Bradford, chữ có solidity 0,14–0,56, huy hiệu 0,78–1,0; ngưỡng nằm giữa khoảng trống, nên dịch ±0,05 không đổi kết quả nào trên các file này.
+- **Test cơ chế:** `test_mono_of_artwork_on_a_plate_recolours_the_mark_not_the_plate`, `test_a_logo_invisible_on_a_background_is_not_rendered_there`, `test_no_single_ink_variant_of_a_solid_badge_silhouette`.
+- **Tác động [ĐO-DA]**, cùng crop, cùng cache embedding của crop:
+
+  | Cấu hình (ngực/lưng) | Trước | Sau |
+  |---|---|---|
+  | SigLIP 2, `pose` prior mềm | 0,779 | 0,784 |
+  | SigLIP 2, `open` | 0,641 | 0,656 |
+  | SigLIP v1, `pose` prior mềm | 0,591 | 0,630 |
+  | SigLIP v1, `open` | 0,479 | 0,529 |
+
+  Với SigLIP 2, thay đổi nhỏ hơn nhiễu (1 crop ở số headline), nên kết luận G0 không đổi. SigLIP v1 tăng 4–5 điểm: model yếu hơn bị ảnh trống kéo nhiều hơn. Đây là sửa lỗi đúng về cơ chế, không phải tối ưu số. Theo brand (`pose` prior mềm, mọi vị trí): Aon 0,03 → 0,06, ACS 0,73 → 0,77, KLG 0,88 → 0,90, Paints & Lacquers 0,89 → 0,85, Top Notch 0,93 → 0,90.
+
 ## 6. Vì sao chưa bán day-0, và con số thật có thể khác
 
 Review độc lập 02 (`bradford_bulls_research/notes/2026-12-09_review-02-e0-matcher.md`) đã tính lại các số chính từ cache và khớp đúng. Review chỉ ra rằng bản đầu của doc này kết luận quá mức: bản đó xếp G0 vào dải 70–85% bằng Wilson CI. Các điểm dưới đây gồm cả phát hiện của review.
@@ -182,14 +208,14 @@ Review độc lập 02 (`bradford_bulls_research/notes/2026-12-09_review-02-e0-m
 
      | Proxy bị loại | Crop được giữ | Đúng và được giữ | Precision trên crop được giữ |
      |---|---|---|---|
-     | 0% | 99% | 0,73 | 0,73 |
-     | 80% | 76% | 0,64 | 0,84 |
-     | 90% | 71% | 0,61 | 0,85 |
+     | 0% | 100% | 0,73 | 0,73 |
+     | 80% | 79% | 0,67 | 0,84 |
+     | 90% | 74% | 0,64 | 0,86 |
 
    - Proxy này nhỏ và chỉ là một hãng may. Với lớp "none" thật, ngực/lưng nhiều khả năng còn khoảng 0,60–0,70 [SL] (ước lượng của review 02), tức dưới ngưỡng 70%.
 3. **Chỉ áo sân nhà, chỉ một CLB, một đài.** Kit khách và CLB khác chưa đo (LOCO, doc 11 §0).
 4. **Nhãn là pseudo-label.** Có lỗi nhãn hệ thống (logo St Helens, §4); chưa có nhãn người.
-5. **Có chẩn đoán trên chính dữ liệu đánh giá.** Bốn sửa đổi ở §5 được tìm ra khi xem lỗi trên chính 5 clip này. Mỗi sửa đổi có cơ chế và test tổng hợp, nhưng con số §3 vẫn là số **sau chẩn đoán**. Đánh giá sạch cần clip chưa xem: trận đầy đủ người dùng sẽ chọn.
+5. **Có chẩn đoán trên chính dữ liệu đánh giá.** Các sửa đổi ở §5 được tìm ra khi xem lỗi trên chính 5 clip này. Mỗi sửa đổi có cơ chế và test tổng hợp, nhưng con số §3 vẫn là số **sau chẩn đoán**. Đánh giá sạch cần clip chưa xem: trận đầy đủ người dùng sẽ chọn.
 6. **Ba brand không có artwork** (Ellgren, logo CLB, badge giải) không được tính. Thực tế day-0 sẽ không nhận ra chúng.
 
 ## 7. Việc tiếp

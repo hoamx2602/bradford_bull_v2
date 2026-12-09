@@ -29,6 +29,8 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 from app.config import DATA_ROOT, REGISTRY_DIR, REPO_ROOT, get_settings  # noqa: E402
 from app.generic import gallery as G  # noqa: E402
+from app.generic import artefacts as artefacts_mod  # noqa: E402
+from app.generic.artefacts import club_galleries  # noqa: E402
 from app.generic import ocr  # noqa: E402
 from app.generic.evaluate import (Crop, crops_to_json, frame_size, match_fact,  # noqa: E402
                                   sample_crops, summarise)  # noqa: E402
@@ -69,33 +71,13 @@ def load_crops(out: Path, every_n: int, min_conf: float, pad: float) -> list[Cro
     return crops
 
 
-def build_galleries(reg, club_id: str, kit: str, s) -> tuple[dict, dict, list[str]]:
+def build_galleries(reg, club_id: str, kit: str, s):
     """brand -> plain renders, brand -> broadcast renders, the brands without
-    artwork, and the kit background colours used."""
-    entry = reg.club_entry(club_id)
-    club, base = entry.pack, entry.base_dir
-    colours = G.kit_colours([base / img.file for k in club.kits.values() for img in k.images])
-    plain, bcast, missing = {}, {}, []
-    for key in reg.candidates(club_id, kit):
-        brand = club.brands.get(key)
-        files = [base / f for f in (brand.logos if brand else [])]
-        logos = []
-        for f in files:
-            if ocr_problem := G_image_problem(f):
-                print(f"  skip {f.name}: {ocr_problem}")
-                continue
-            logos.append(G.load_logo(f))
-        if not logos:
-            missing.append(key)
-            continue
-        plain[key] = [im for lg in logos for im in G.plain(lg, colours)]
-        bcast[key] = [im for i, lg in enumerate(logos)
-                      for im in G.broadcastise(lg, colours, s.generic_gallery_sizes_px,
-                                               s.generic_gallery_per_size, seed=i,
-                                               mono=s.generic_gallery_mono,
-                                               motion=s.generic_gallery_motion,
-                                               cast=s.generic_gallery_cast)]
-    return plain, bcast, missing, colours
+    artwork, and the kit background colours used (app.generic.artefacts)."""
+    gal = club_galleries(reg.club_entry(club_id), sorted(reg.candidates(club_id, kit)), s)
+    for f in gal.skipped_files:
+        print(f"  skip {f}: unreadable (see registry_validate)")
+    return gal.plain, gal.renders, gal.no_artwork, gal.colours
 
 
 def _cached(path: Path, make) -> dict:
@@ -106,12 +88,6 @@ def _cached(path: Path, make) -> dict:
     data = make()
     np.savez(path, **data)
     return data
-
-
-def G_image_problem(path: Path) -> str | None:
-    from app.generic.registry.validator import image_problem
-
-    return image_problem(path)
 
 
 def contact_sheet(out: Path, crops: list[Crop], captions: list[str], name: str,
@@ -159,7 +135,7 @@ def main() -> int:
     print(f"backgrounds: {plain_colours}")
     # gallery cache key part: the artwork bytes and the code that renders them
     entry = reg.club_entry(args.club)
-    art = hashlib.sha1(Path(G.__file__).read_bytes())
+    art = hashlib.sha1(Path(G.__file__).read_bytes() + Path(artefacts_mod.__file__).read_bytes())
     for b in brands:
         for f in entry.pack.brands[b].logos:
             fp = entry.base_dir / f
@@ -222,6 +198,7 @@ def main() -> int:
         crop_e = _cached(out / f"emb_{tag}_crops.npz", lambda: {"x": emb.embed(images)})["x"]
         cfg = hashlib.sha1(json.dumps([s.generic_gallery_sizes_px, s.generic_gallery_per_size,
                                        s.generic_gallery_mono, s.generic_gallery_motion, s.generic_gallery_cast,
+                                       s.generic_gallery_min_visible, s.generic_gallery_mono_max_solidity,
                                        plain_colours, brands, art_digest]).encode()).hexdigest()[:8]
         for gname, gal in (("plain", plain), ("broadcast", bcast)):
             ge = _cached(out / f"emb_{tag}_{gname}_{cfg}.npz",

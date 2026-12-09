@@ -359,3 +359,21 @@ export type ClubUploadResult =
   | { status: 'stored'; club: string; validFrom: string; issues: RegistryIssue[] }
   | { status: 'rejected'; club: string; issues: RegistryIssue[] }
   | { status: 'unusable'; detail: string }
+
+// GET /api/registry/clubs/{club}/artefacts (design/11 Phase 3a.4)
+export interface KitColour { rgb: [number, number, number]; lab: [number, number, number] }
+
+export interface ClubArtefacts {
+  club: string
+  validFrom: string
+  status: 'missing' | 'building' | 'ready' | 'failed'
+  error?: string
+  summary?: {
+    builtAt: string
+    backgrounds: [number, number, number][]
+    renders: Record<string, number>
+    noArtwork: string[]
+    skippedFiles: string[]
+  }
+  kitColours?: Record<string, KitColour[]>
+}

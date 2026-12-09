@@ -113,3 +113,29 @@ def test_fixture_pack(client):
     r = client.post("/api/registry/fixtures", json=bad)
     assert r.status_code == 422
     assert r.json()["issues"][0]["code"] == "kit_unknown"
+
+
+def _logo_png() -> bytes:
+    buf = io.BytesIO()
+    im = Image.new("RGBA", (60, 24), (0, 0, 0, 0))
+    im.paste((230, 30, 30, 255), (6, 6, 54, 18))
+    im.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_upload_builds_artefacts_and_they_can_be_rebuilt(client):
+    club = yaml.safe_load(yaml.safe_dump(CLUB))
+    club["club"], club["valid_from"] = "artefact_rhinos", "2026-04-01"
+    club["brands"]["acme"]["logos"] = ["logos/acme_mark.png"]
+    r = _post(client, _zip(club, extra={"logos/acme_mark.png": _logo_png()}))
+    assert r.status_code == 201, r.text
+    assert r.json()["artefacts"] == "building"
+    st = client.get("/api/registry/clubs/artefact_rhinos/artefacts").json()   # background ran
+    assert st["status"] == "ready", st
+    assert st["summary"]["renders"]["acme"] > 0
+    assert set(st["kitColours"]) == {"home"}
+    img = client.get("/api/registry/clubs/artefact_rhinos/artefacts/review.jpg")
+    assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"
+    assert client.post("/api/registry/clubs/artefact_rhinos/artefacts").status_code == 202
+    assert client.get("/api/registry/clubs/artefact_rhinos/artefacts").json()["status"] == "ready"
+    assert client.get("/api/registry/clubs/nobody/artefacts").status_code == 404

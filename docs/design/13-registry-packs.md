@@ -163,6 +163,9 @@ Việc này đã nằm trong 05b K2 (chờ CLB xác nhận). Bằng chứng mớ
 | `GET /api/registry/clubs/{club}/candidates?kit=&slot=&on=` | Tập brand ứng viên (`brand → [slot]`) |
 | `POST /api/registry/clubs` (multipart `file` = zip) | 201 + cảnh báo; 422 + issue khi có lỗi; 400 khi zip không dùng được |
 | `POST /api/registry/fixtures` (JSON FixturePack) | Như trên; thay bản upload trước của cùng giải-mùa |
+| `GET /api/registry/clubs/{club}/artefacts?on=` | `status`: `missing` / `building` / `ready` / `failed`; khi `ready` kèm `summary` và `kitColours` |
+| `POST /api/registry/clubs/{club}/artefacts?on=` | 202, dựng (lại) artefact ở nền; dùng cho pack trong git, vốn không qua upload |
+| `GET /api/registry/clubs/{club}/artefacts/review.jpg?on=` | Sheet duyệt gallery; 404 khi chưa dựng |
 
 Pack upload được lưu ở `STORAGE_DIR/registry/<league>/<club>/<valid_from>/` và một dòng trong `registry_packs`. Pack trong git không ghi vào DB; hai nguồn được gộp mỗi lần đọc (`routes_registry.current_registry`). Một version trùng giữa git và upload bị từ chối (`duplicate_version`).
 
@@ -206,4 +209,29 @@ Pack upload được lưu ở `STORAGE_DIR/registry/<league>/<club>/<valid_from>
 - **Bảng brand→slot của Bradford** do mình đọc từ ảnh kit, chưa được CLB duyệt (`placements_source: kit_image`).
 - **Pose anchor của slot** chọn theo zone gần nhất trong `bodyzones`. Doc 05 đo pose chỉ khớp quy định kit 50–60 %, nên anchor chỉ dùng để tách brand ở ≥ 2 slot, không dùng để định slot.
 - **Chưa thử với CLB thứ hai.** Club Pack công khai của các CLB Super League khác (Phase 0, khoảng 1 ngày) là phép thử thật của schema.
-- **3a.3 phần dashboard và 3a.4** (gallery broadcast hoá, chữ ký màu LAB của kit) chưa làm. 3a.4 cần ảnh kit tách nền: ảnh kit của Fourex có nền tối và trình bày cả bộ.
+- **Artefact (§9) mới kiểm bằng mắt trên một CLB.** Chưa có phép đo nào cho thấy chữ ký màu LAB giúp được bộ lọc đội; hiện nó chỉ là dữ liệu cho bước sau.
+
+## 9. Artefact của Club Pack (3a.4)
+
+Sau mỗi lần upload một Club Pack hợp lệ, backend dựng ở nền (`BackgroundTasks`) bộ artefact của version đó, tại `STORAGE_DIR/registry_artefacts/<league>/<club>/<valid_from>/`:
+
+| File | Nội dung |
+|---|---|
+| `kit_colours.json` | Mỗi kit: các màu chính (`rgb`, `lab`, CIE Lab D65), tách khỏi nền ảnh kit (`gallery.kit_colours`) |
+| `gallery/<brand>/NNNN.jpg` | Ảnh tham chiếu broadcast hoá mà matcher B0 so logo với (design/14) |
+| `review.jpg` | Mỗi brand một hàng: file logo, rồi render từ nhỏ tới lớn, để người duyệt nhìn một lượt |
+| `summary.json` | Thời điểm dựng, màu nền, số render mỗi brand, `noArtwork`, `skippedFiles` |
+
+Trong lúc dựng có file `.building`; lỗi ghi vào `error.txt` và trạng thái thành `failed`. Pack trong git không qua upload, nên dựng bằng `POST …/artefacts`. Trang Registry của dashboard có mục "Club artefacts": trạng thái, nút Build/Rebuild, dải màu mỗi kit và sheet duyệt.
+
+Code dùng chung với E0: `app/generic/artefacts.py::club_galleries` là hàm `scripts/e0_constrained.py` gọi, nên gallery duyệt trên dashboard đúng là gallery đã đo. Đã kiểm: E0 chạy lại sau khi tách hàm cho đúng số cũ (open 0.6165, pose~soft chest/back 0.779) [ĐO-DA].
+
+**Lỗi tìm ra nhờ sheet duyệt** (design/14 §5.6). Sheet đầu tiên của Bradford có nhiều ô trống: logo đặt trên tấm nền đặc (MNA, EM Workwear) bị tô một màu thành hình chữ nhật; logo trắng trên nền kem gần như vô hình; huy hiệu Paints & Lacquers tô một màu thành một cục tròn. Ảnh tham chiếu trống giống mọi crop nhạt hoặc tối. Đã sửa ba cơ chế trong `gallery.py`:
+
+- `plate_colour` + `ink_mask`: phát hiện tấm nền (một màu phủ ≥ 50 % khung logo) và chỉ tô lại phần mực.
+- `visible_share`: bỏ màu nền mà < 5 % điểm ảnh của logo nổi lên được.
+- `solidity`: không tạo bản một màu khi phần mực gần lấp đầy bao lồi (> 0.7). Trên 20 file logo Bradford: chữ 0.14–0.56, huy hiệu 0.78–1.0.
+
+Brand mà artwork không nổi trên màu kit nào cũng vào `noArtwork`. Ngưỡng là `GENERIC_GALLERY_MIN_VISIBLE` (0,05) và `GENERIC_GALLERY_MONO_MAX_SOLIDITY` (0,7); E0 dùng cùng giá trị. Dựng artefact của Bradford (16 brand) mất khoảng 60 giây trên M-series [ĐO-DA].
+
+Test: `tests/test_generic_artefacts.py` (giá trị Lab chuẩn, dựng trên pack tổng hợp, file logo hỏng), `tests/test_registry_routes.py` (upload → `ready` → review.jpg → rebuild → 404), `tests/test_generic_matcher.py` (tấm nền, logo vô hình, huy hiệu đặc).
