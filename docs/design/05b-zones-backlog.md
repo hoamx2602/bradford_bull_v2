@@ -7,7 +7,7 @@
 | # | Việc | Vì sao chưa làm | Cần gì | Ước lượng | Ưu tiên |
 |---|---|---|---|---|---|
 | K1 | Bảng `kit_slots` theo (CLB, mùa, kit) và UI Location → Brand → Slot; rule tách brand ở ≥2 vị trí (Ellgren ngực / tất) (§4.1) | Cần quy định kit / hợp đồng từ club; seed hiện chỉ có Ellgren ở tất | Quy định kit 2026 từ club | 1,5 ngày + 0,5 ngày rule | Trung bình |
-| K2 | Location không có số: Sleeve 1 (Lawrence, detector không có class), Shorts Front (`cedar_court` vs class `cch`) | Cần club xác nhận Cedar Court = `cch` và vị trí Lawrence; train class Lawrence là việc của doc 02 | Trả lời của club (cùng 02b L3) | 0,5 ngày | Trung bình |
+| K2 | Location không có số: Sleeve 1 (Lawrence, detector không có class), Shorts Front (`cedar_court` vs class `cch`) | Cần club xác nhận Cedar Court = `cch` và vị trí Lawrence; train class Lawrence là việc của doc 02. **2026-12-09 (doc 13 §5):** file `logos/4 - ChadLaw1.png` là "Chadwick Lawrence", cùng logo ở vai phải trên ảnh kit, nên `lawrence` gần như chắc là class `chadlaw` đã có; câu hỏi gửi club thu hẹp lại, sửa = 2 alias | Trả lời của club (cùng 02b L3) | 0,5 ngày | Trung bình |
 | K3 | Cờ `slot_conflict` khi pose tin cậy đặt logo ở vùng không thể với brand đó → REVIEW (§4.1 mục 4) | Vùng thô của pose chỉ đúng 78–80 %, nên chỉ có ích khi có bucket REVIEW và verifier | Doc 04 T11 (bucket), 02b L1 (verifier) | 0,5 ngày | Thấp |
 | K4 | Audit B1–B3 (slot theo bảng tra so với pose; Ellgren; precision của cờ) | Cần nhãn người, gộp với phiên audit doc 04 E2 | ~45 phút nhãn | 0,5 ngày | Trung bình |
 | K5 | Hình body 3D / overlay tô theo `kit_slots` thay vì pose | Phụ thuộc K1 | K1 | 0,5 ngày | Thấp |

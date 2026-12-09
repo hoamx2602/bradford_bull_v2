@@ -2,6 +2,8 @@
 
 > Thiết kế và lý do nằm ở [doc 10](10-generic-cold-start-platform.md). File này chỉ trả lời: **làm gì, theo thứ tự nào, khi nào thì biết là xong, và cần gì từ bạn.**
 >
+> **Trạng thái 2026-12-09:** Phase 3a đang làm trên nhánh `feat/generic-platform`. Backend xong (schema, validator, API, pack Super League + Bradford), xem [doc 13](13-registry-packs.md); màn onboarding dashboard và 3a.4 chưa làm.
+>
 > **Trạng thái 2026-11-29: chưa bắt đầu** (`backend/app/generic/` chưa có). Các tiền đề ở §1 sau đợt review doc 01–09:
 > - **T1** (đồng bộ dataset + video full-match từ máy Windows): **chưa**. Đây cũng là chặn của 02b L9, 04b T10, 09b E1/E3.
 > - **T2** (P0 của 00-index §3):

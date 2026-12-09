@@ -87,6 +87,16 @@ Các khóa chính của AnalysisResult:
 | `GET /api/analyses/{id}/reels/{brand}[?download=true]` | MP4 reel của một brand: các cảnh trong `scenes.reels`, nối không encode lại |
 | `GET /api/analyses/{id}/export.csv` | CSV per-brand metrics; cột `emv_usd` giữ tên cũ, giá trị theo cột `currency`; thêm `screen_seconds` |
 
+## Registry (generic platform, design/13)
+
+| Endpoint | Mô tả |
+|---|---|
+| `GET /api/registry` | Giải, CLB và mọi version (`origin`: `git` = YAML trong `registry/`, `upload` = qua API); tổng `errors`/`warnings` |
+| `GET /api/registry/validate` | `{"issues": [{"level","code","where","message"}]}` |
+| `GET /api/registry/clubs/{club}/candidates?kit=home[&slot=chest_main][&on=2026-03-01]` | `{"brands": {brand: [slot, ...]}}`, kèm logo bắt buộc của giải |
+| `POST /api/registry/clubs` | multipart `file` = zip (`club.yaml` + `kits/` + `logos/`). 201 + cảnh báo; 422 + `issues` khi có lỗi; 400 khi zip không dùng được (không phải zip, đường dẫn không an toàn, quá giới hạn `REGISTRY_PACK_MAX_*`, không có `club.yaml`) |
+| `POST /api/registry/fixtures` | JSON FixturePack (`league`, `season`, `fixtures[]`). 201 / 422 như trên |
+
 ## Health
 
 `GET /api/health` → `{"status": "ok"}`

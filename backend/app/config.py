@@ -397,6 +397,12 @@ class Settings(BaseSettings):
     shot_closeup_person_height: float = Field(default=0.45, gt=0, le=1)
     shot_medium_person_height: float = Field(default=0.2, gt=0, le=1)
 
+    # ── Generic registry onboarding (design/11 Phase 3a) ─────────────────
+    # Limits on an uploaded Club Pack zip (club.yaml + kits/ + logos/), checked
+    # before anything is unpacked: total uncompressed size and number of files.
+    registry_pack_max_mb: float = Field(default=200.0, gt=0)
+    registry_pack_max_files: int = Field(default=500, ge=1)
+
     def resolved_model_path(self) -> str:
         return resolve_repo_path(self.model_path) or _default_logo_model()
 

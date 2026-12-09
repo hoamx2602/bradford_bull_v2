@@ -9,9 +9,9 @@ TimescaleDB if time-series querying is needed later.
 from __future__ import annotations
 
 import enum
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Enum, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Date, DateTime, Enum, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -147,3 +147,25 @@ class VideoLocationOverride(Base):
     human_percentage: Mapped[float | None] = mapped_column(Float, nullable=True)
     human_ai_percentage: Mapped[float | None] = mapped_column(Float, nullable=True)
     notes: Mapped[str] = mapped_column(String(512), default="")
+
+
+class RegistryPack(Base):
+    """A League/Club/Fixture pack uploaded through the API (generic registry).
+
+    Packs shipped in git (registry/) are read from their YAML files; this table
+    holds the ones added at runtime. `payload` is the validated pack (schema in
+    app.generic.registry.schema); `files_key` is the storage key of the pack's
+    YAML, with its kits/ and logos/ beside it ("" for fixture packs). One row per
+    version: a club's new kit season is a new row, never an update.
+    """
+
+    __tablename__ = "registry_packs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(16), index=True)      # club | fixtures
+    key: Mapped[str] = mapped_column(String(128), index=True)      # club id, or "<league>:<season>"
+    league: Mapped[str] = mapped_column(String(64), default="")
+    valid_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    files_key: Mapped[str] = mapped_column(String(512), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)

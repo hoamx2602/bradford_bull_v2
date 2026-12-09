@@ -18,6 +18,7 @@ from app.db.models import (
     Job,
     JobStatus,
     LocationConfig,
+    RegistryPack,
     VideoLocationOverride,
 )
 
@@ -283,3 +284,31 @@ def _opt_float(v) -> float | None:
         return float(v)
     except (TypeError, ValueError):
         return None
+
+
+class RegistryRepository:
+    """Runtime-uploaded registry packs (the git-tracked ones live in registry/)."""
+
+    def __init__(self, session: Session):
+        self.s = session
+
+    def list(self, kind: str | None = None) -> list[RegistryPack]:
+        q = select(RegistryPack).order_by(RegistryPack.id)
+        if kind is not None:
+            q = q.where(RegistryPack.kind == kind)
+        return list(self.s.scalars(q))
+
+    def add(self, kind: str, key: str, league: str, payload: dict,
+            valid_from=None, files_key: str = "") -> RegistryPack:
+        row = RegistryPack(kind=kind, key=key, league=league, payload=payload,
+                           valid_from=valid_from, files_key=files_key)
+        self.s.add(row)
+        self.s.commit()
+        return row
+
+    def replace_fixtures(self, key: str, league: str, payload: dict) -> RegistryPack:
+        """Fixture packs are not versioned: one row per league season."""
+        for row in self.list("fixtures"):
+            if row.key == key:
+                self.s.delete(row)
+        return self.add("fixtures", key, league, payload)

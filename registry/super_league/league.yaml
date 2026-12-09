@@ -1,0 +1,52 @@
+# League Pack: Betfred Super League kit regulation (schema: backend/app/generic/registry/schema.py)
+# left/right = the WEARER's. Sizes are the regulation maxima, read from the drawings
+# in RFL "Betfred Super League Kit Regulations 2025" (4 pages: front, reverse,
+# shorts, socks). The 2026 edition has not been obtained; update with a new
+# file (new valid_from) when it is.
+league: super_league
+season: "2025"
+sport: rugby_league
+valid_from: 2025-01-01
+source: >-
+  RFL Betfred Super League Kit Regulations 2025 (sponsor sizings), copy in
+  bradford_bulls_research/literatures/pdfs/generic-model/regulations-patents/
+max_kits: 3
+group_limits:
+  collar: 3          # options: 3 patches x 32 cm2, 2 x 48 cm2, or 2 collar + 2 sleeve (92 cm2)
+slots:
+  # ── shirt, front ──────────────────────────────────────────────────────
+  chest_main:         {garment: shirt, side: front, anchors: [chest-center, abdomen], max_area_cm2: 300}
+  chest_upper_centre: {garment: shirt, side: front, anchors: [chest-center], kind: manufacturer, max_area_cm2: 42}
+  chest_upper_r:      {garment: shirt, side: front, anchors: [chest-r], max_area_cm2: 50}
+  chest_upper_l:      {garment: shirt, side: front, anchors: [chest-l], kind: club_badge, max_area_cm2: 50}
+  collar_front_r:
+    {garment: shirt, side: front, anchors: [chest-r], group: collar, max_area_cm2: 48,
+     note: "granddad/polo collar: collar patches may move onto the body, parallel with the collar"}
+  collar_front_l:
+    {garment: shirt, side: front, anchors: [chest-l], group: collar, max_area_cm2: 48,
+     note: "granddad/polo collar: collar patches may move onto the body, parallel with the collar"}
+  collar_back:        {garment: shirt, side: back, anchors: [back-top], group: collar, max_area_cm2: 48}
+  shoulder_r:         {garment: shirt, side: both, anchors: [shoulder-r], max_area_cm2: 60}
+  shoulder_l:         {garment: shirt, side: both, anchors: [shoulder-l], max_area_cm2: 60}
+  sleeve_r:           {garment: shirt, side: both, anchors: [sleeve-r], kind: league_badge, max_area_cm2: 106.25}
+  sleeve_l:           {garment: shirt, side: both, anchors: [sleeve-l], max_area_cm2: 106.25}
+  front_hem_r:
+    {garment: shirt, side: front, anchors: [abdomen], kind: charity, max_area_cm2: 60,
+     note: "non-commercial / testimonial; one charity partner on one kit per year"}
+  # ── shirt, reverse ────────────────────────────────────────────────────
+  back_upper:         {garment: shirt, side: back, anchors: [back-top], max_area_cm2: 160}
+  back_lower:         {garment: shirt, side: back, anchors: [back-lower, back-center], max_area_cm2: 200}
+  # ── shorts ────────────────────────────────────────────────────────────
+  shorts_front_r:     {garment: shorts, side: front, anchors: [shorts-front-r], kind: club_badge, max_area_cm2: 100}
+  shorts_front_l:     {garment: shorts, side: front, anchors: [shorts-front-l], max_area_cm2: 100}
+  shorts_back_upper:  {garment: shorts, side: back, anchors: [shorts-back], max_area_cm2: 200}
+  shorts_back_l:      {garment: shorts, side: back, anchors: [shorts-leg-l], max_area_cm2: 100}
+  shorts_back_r:
+    {garment: shorts, side: back, anchors: [shorts-leg-r], max_area_cm2: 100,
+     note: "shirt manufacturer or sponsor logo"}
+  shorts_side_l:      {garment: shorts, side: both, anchors: [shorts-leg-l], kind: manufacturer, max_area_cm2: 42}
+  shorts_side_r:      {garment: shorts, side: both, anchors: [shorts-leg-r], kind: manufacturer, max_area_cm2: 42}
+  # ── socks ─────────────────────────────────────────────────────────────
+  sock_back:          {garment: socks, side: back, anchors: [sock-l, sock-r], note: "single sponsor patch; no size given"}
+mandatory:
+  - {slot: sleeve_r, brand: super_league_badge, name: Betfred Super League sleeve patch}

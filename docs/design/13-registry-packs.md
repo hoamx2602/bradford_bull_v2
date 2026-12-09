@@ -1,0 +1,182 @@
+# 13. Registry: League / Club / Fixture Pack và validator (Phase 3a)
+
+> Thực hiện Phase 3a của [doc 11](11-plan-generic-platform.md) (thiết kế ở [doc 10](10-generic-cold-start-platform.md) §4). Nhánh `feat/generic-platform`, 2026-12-09.
+>
+> **Đã có:**
+> - schema 3 loại pack;
+> - loader có version theo ngày hiệu lực;
+> - lookup tập brand ứng viên theo (CLB, kit, slot);
+> - validator 27 mã lỗi;
+> - API upload Club Pack (zip) và Fixture Pack (JSON);
+> - CLI `scripts/registry_validate.py`;
+> - pack thật cho Super League (từ quy định RFL 2025) và Bradford (đọc từ ảnh kit 2025/26).
+>
+> **Chưa có:** màn onboarding trên dashboard (3a.3), artefact tự sinh khi upload pack (3a.4: gallery, chữ ký màu kit), nối registry vào pipeline (3b.4/3b.5).
+
+---
+
+## 1. Vì sao cần, và nó thay cái gì
+
+Doc 10 §3.2 đổi bài nhận dạng 1-trong-17 thành bài **xác minh** 1-trong-vài: với một logo trên người đội t, mặc kit k, ở slot s, chỉ vài brand là hợp lệ. Tập hợp lệ đó phải đến từ một nguồn có cấu trúc. Hiện tại nó nằm rải ở ba chỗ, và ba chỗ không khớp nhau:
+
+| Nơi | Chứa gì | Vấn đề |
+|---|---|---|
+| `db/base.py` `_SEED_LOCATIONS` | 16 location → pose anchor → brand (home/away) | Chỉ cho Bradford. Key `lawrence`, `cedar_court` không khớp class detector (`chadlaw`, `cch`), xem §5 |
+| `config.RFDETR_CLASS_NAMES`, `SPONSOR_DISPLAY` | Key brand và tên hiển thị | Không có slot hay kit |
+| `bodyzones.ZONES` (comment) | Brand nào ở zone nào trên áo away | Chỉ là comment |
+
+Registry gom thông tin này về **một định nghĩa** (`app/generic/registry/schema.py`) để mọi nơi cùng đọc: YAML trong git, bảng DB cho pack upload, API. Đường specialist của Bradford **chưa đọc** registry; seed location giữ nguyên, nên số liệu hiện tại không đổi.
+
+## 2. Định dạng pack
+
+```
+registry/<league>/league*.yaml              LeaguePack   (một file = một version, phân biệt bằng valid_from)
+registry/<league>/clubs/<club>/club*.yaml   ClubPack     (kits/, logos/ cạnh file)
+registry/<league>/fixtures/*.yaml           FixturePack
+```
+
+- **LeaguePack:** các slot của áo, quần, tất. Mỗi slot có:
+  - `garment`, `side` và `anchors` (pose zone trong `bodyzones.ZONE_IDS`);
+  - `kind` (sponsor / league_badge / club_badge / manufacturer / charity) và `max_area_cm2`;
+  - `group` cho slot dùng chung một giới hạn (vd. tối đa 3 patch cổ áo).
+
+  Ngoài ra pack có `mandatory`: logo của giải trên mọi kit, ví dụ patch tay áo Super League.
+- **ClubPack:**
+  - `kits`: ảnh kit, mỗi ảnh ghi nó hiện mặt nào; một ảnh ghép có thể hiện cả hai mặt;
+  - `brands`: key, tên, `kind`, file logo, và bảng `kit → [slot]`;
+  - `extra_slots`: vị trí CLB dùng nhưng quy định giải không vẽ;
+  - `placements_source`: `kit_image` (mình đọc từ ảnh) hoặc `club_confirmed`.
+- **FixturePack:** mỗi trận ghi ngày, đội nhà và đội khách kèm kit mỗi đội mặc, kit trọng tài, video.
+
+Quy ước:
+- trái/phải là của **người mặc**, giống keypoint pose;
+- đường dẫn file tính tương đối so với file YAML;
+- trường lạ bị từ chối (`extra="forbid"`), nên gõ sai tên trường là lỗi chứ không bị bỏ qua.
+
+**Version theo ngày.** `Registry.club(id, on=ngày)` trả bản mới nhất có `valid_from ≤ ngày`. CLB đổi sponsor giữa mùa thì thêm một file hoặc một upload mới, không sửa bản cũ. Báo cáo của trận cũ vẫn dùng đúng bộ sponsor lúc đó.
+
+**Lookup chính:** `Registry.candidates(club, kit, slot=None, on=None)` trả `brand → [slot]`, có kèm logo bắt buộc của giải. `match_candidates(fixture)` trả tập này cho từng đội của một trận. Đây là π(b | t, k, s) của doc 10 §3.2 và bảng `kit_slots` của 05b K1.
+
+**Lệch so với plan 3a.1.** Plan ghi 7 bảng chuẩn hoá (League, SlotTemplate, Club, Kit, Sponsor, SponsorPlacement, Fixture). Ở đây mỗi pack là **một document**: YAML trong git, hoặc một dòng `registry_packs` với payload JSON cho pack upload.
+- **Lý do:**
+  - pack luôn được đọc và kiểm nguyên khối;
+  - giữ một định nghĩa schema duy nhất;
+  - version theo ngày đơn giản hơn nhiều so với 7 bảng có ngày hiệu lực.
+- **Khi nào xem lại:** khi cần truy vấn chéo nhiều CLB, ví dụ "mọi CLB có sponsor X". Đến lúc đó tách bảng là việc của DB, không đổi schema.
+
+## 3. Validator
+
+`validate_registry(reg)` trả danh sách `Issue(level, code, where, message)`, không ném lỗi, nên một lần chạy thấy hết vấn đề.
+- **`error`:** pack không được dùng; API trả 422 kèm toàn bộ issue.
+- **`warning`:** pack vẫn dùng được, nhưng báo cáo phải ghi rõ cảnh báo.
+
+| Code | Mức | Bắt lỗi gì (cơ chế gây hại) |
+|---|---|---|
+| `parse` | error | YAML hỏng, thiếu trường, trường lạ |
+| `slot_unknown` | error | Slot gõ sai: brand rơi khỏi tập ứng viên của slot đó |
+| `slot_conflict` | error | Hai brand cùng slot của cùng kit: prior không phân biệt được |
+| `kit_unknown`, `kit_view_missing` | error | Placement trỏ kit không có; kit thiếu ảnh mặt trước hoặc sau (doc 10 §4) |
+| `kit_image_bad`, `logo_bad` | error | File không có, rỗng, hoặc không mở được ảnh |
+| `logo_missing` | error (sponsor), warning (club badge) | Không có artwork thì không dựng được reference gallery (Phase 0/2) |
+| `brand_key_alias` | error | Key là alias của key khác (`acs_group` → `asc_group`): một sponsor bị tách làm hai, exposure chia đôi |
+| `mandatory_slot_taken` | error | Sponsor CLB đặt vào slot dành cho logo bắt buộc của giải |
+| `group_over` | error | Vượt giới hạn nhóm (vd. > 3 patch cổ áo) |
+| `anchor_unknown`, `group_unknown` | error | Slot trỏ pose zone hoặc nhóm không tồn tại |
+| `league_missing`, `duplicate_version` | error | CLB trỏ giải không có pack; hai bản cùng `valid_from` |
+| `extra_slot_shadows` | error | `extra_slots` đặt trùng tên slot của giải |
+| `same_club`, `club_unknown`, `fixture_duplicate` | error | Lỗi lịch trận (kiểm theo ngày của trận) |
+| `league_mismatch` | warning | Trận ghi giải khác với Fixture Pack chứa nó |
+| `extra_slot_used` | warning | CLB dùng vị trí quy định giải không vẽ; cần giải chấp thuận |
+| `kind_mismatch` | warning | Brand loại X ở slot loại Y (vd. nhà sản xuất ở slot sponsor) |
+| `too_many_kits`, `area_unknown` | warning | Vượt số kit cho phép; slot chưa có giới hạn kích thước nên bỏ kiểm tra kích thước vật lý |
+| `logo_unused`, `brand_unplaced` | warning | File logo không brand nào dùng; brand không ở slot nào |
+| `placements_unconfirmed` | warning | Bảng brand→slot do mình đọc từ ảnh, CLB chưa xác nhận |
+
+**Upload zip** (`onboard.unpack_zip`) từ chối trước khi ghi file khi:
+- đường dẫn tuyệt đối, có `..`, hoặc có `\`;
+- zip chứa symlink;
+- vượt `REGISTRY_PACK_MAX_FILES` file, hoặc vượt `REGISTRY_PACK_MAX_MB` sau giải nén;
+- không có đúng một `club.yaml`.
+
+File rác của Finder (`__MACOSX`, `._*`, `.DS_Store`) được bỏ qua.
+
+## 4. Pack thật đã dựng
+
+**`registry/super_league/league.yaml`** có 22 slot, đọc từ 4 trang hình *Betfred Super League Kit Regulations 2025* [NGOÀI: bản PDF ở `bradford_bulls_research/literatures/pdfs/generic-model/regulations-patents/`].
+- **Giới hạn diện tích theo quy định:**
+  - ngực chính ≤ 300 cm²;
+  - lưng trên ≤ 160 cm², lưng dưới ≤ 200 cm²;
+  - patch ngực 50 cm²; vai 60 cm²; tay áo 12,5×8,5 cm;
+  - cổ áo: 3×32, 2×48 hoặc 2+2 patch;
+  - quần: ≤ 200 / 100 cm²; logo nhà sản xuất 42 cm²;
+  - tất: một patch phía sau, không ghi cỡ.
+- **Bắt buộc:** patch Betfred Super League ở tay phải.
+- **Tối đa 3 kit.**
+- **Chưa có:** bản 2026. Khi có thì thêm file mới với `valid_from` mới.
+
+**`registry/super_league/clubs/bradford_bulls/club.yaml`** có 2 kit, 18 brand, đọc từ `kits/home.jpg` và `kits/away.jpg`.
+- Mọi class của detector production đều có slot trên kit; test `test_shipped_registry_is_structurally_valid` giữ điều này.
+- Ellgren nằm ở 2 slot: ngực trên giữa và tất. Đây đúng là trường hợp "một brand ở ≥ 2 vị trí" của 05b K1.
+
+Kết quả `python scripts/registry_validate.py` ngày 2026-12-09 [ĐO-DA]: **2 lỗi, 7 cảnh báo**.
+
+| Mức | Nội dung | Cần gì |
+|---|---|---|
+| error | `ellgren`: không có file logo nào trong `logos/` | File logo Ellgren từ CLB hoặc nhà sản xuất |
+| error | `logos/romantica black.jpg` rỗng (0 byte, từ 2025-11-19) | Bản logo Romantica đen gửi lại |
+| warning | Crest Bradford không có artwork | File crest |
+| warning | EM Workwear và Ellgren ở tất: quy định chỉ vẽ một patch sau tất | CLB xác nhận vị trí; mặt trước/sau của tất không đọc được từ ảnh kit |
+| warning | Bảng brand→slot chưa được CLB xác nhận | CLB duyệt bảng (cùng 05b K1) |
+| warning | Slot `sock_back` của giải chưa có giới hạn kích thước | — |
+
+**Lưu ý:** ảnh kit 2025/26 có patch *Betfred Championship* ở tay phải, không phải patch Super League mà League Pack bắt buộc. Tập ứng viên của Bradford vì thế chứa `super_league_badge`, trong khi trên áo thực tế là logo Championship. Cần bản kit 2026 khi CLB lên Super League.
+
+## 5. Phát hiện cho đường specialist (chưa sửa)
+
+Khi dựng pack, đối chiếu file logo với ảnh kit cho thấy:
+- `logos/4 - ChadLaw1.png` là logo "Chadwick Lawrence – Yorkshire's Legal People";
+- ảnh kit có đúng logo đó ở vai phải.
+
+Như vậy sponsor mà seed location gọi `lawrence` gần như chắc chắn là class `chadlaw` của detector. Tương tự, `cedar_court` là class `cch` (file `3 - CCH - Master Logo`).
+
+Hiện DB (`location_configs`, kiểm trên bản copy của `app.db` ngày 2026-12-09) vẫn gán:
+- Sleeve 1 → `lawrence`;
+- Shorts Front → `cedar_court`.
+
+Vì `location_breakdown` so key sau `normalize_class`, hai location này **không bao giờ nhận detection nào**, còn detection `chadlaw`/`cch` không thuộc location nào. Doc 05 (mục Z6) ghi "`lawrence` không có trong detector"; điều đó không đúng nếu Lawrence là Chadwick Lawrence.
+
+Việc này đã nằm trong 05b K2 (chờ CLB xác nhận). Bằng chứng mới làm câu hỏi gửi CLB hẹp lại thành: "Lawrence trên tay áo có phải Chadwick Lawrence không?"
+- **Cách sửa khi CLB xác nhận:** thêm `lawrence → chadlaw`, `cedar_court → cch` vào `config.BRAND_ALIASES`. `_canonicalise_brand_keys` sẽ tự đổi các dòng DB.
+- **Ảnh hưởng:** số AI % của Sleeve 1 và Shorts Front sẽ đổi từ 0.
+- **Chưa làm:** để trong một nhánh `fix/` riêng, không trộn vào Phase 3a.
+
+## 6. API
+
+| Endpoint | Làm gì |
+|---|---|
+| `GET /api/registry` | Danh sách giải và CLB, mọi version (`origin`: `git` hoặc `upload`), tổng số lỗi và cảnh báo |
+| `GET /api/registry/validate` | Toàn bộ issue |
+| `GET /api/registry/clubs/{club}/candidates?kit=&slot=&on=` | Tập brand ứng viên (`brand → [slot]`) |
+| `POST /api/registry/clubs` (multipart `file` = zip) | 201 + cảnh báo; 422 + issue khi có lỗi; 400 khi zip không dùng được |
+| `POST /api/registry/fixtures` (JSON FixturePack) | Như trên; thay bản upload trước của cùng giải-mùa |
+
+Pack upload được lưu ở `STORAGE_DIR/registry/<league>/<club>/<valid_from>/` và một dòng trong `registry_packs`. Pack trong git không ghi vào DB; hai nguồn được gộp mỗi lần đọc (`routes_registry.current_registry`). Một version trùng giữa git và upload bị từ chối (`duplicate_version`).
+
+## 7. Đã kiểm
+
+- **31 test** (`tests/test_registry.py`, `tests/test_registry_routes.py`):
+  - mỗi luật có một test dựng đúng một lỗi nhập liệu trên cây registry tổng hợp; một pack sạch không sinh issue nào;
+  - version theo ngày;
+  - lookup ứng viên, có và không có lọc theo slot;
+  - round-trip YAML;
+  - upload hợp lệ, trùng version, có lỗi, zip-slip, không phải zip, fixture.
+- **Pack thật trong repo:** luôn phải qua mọi luật cấu trúc. Riêng thiếu artwork là thiếu dữ liệu, chỉ báo chứ không làm đỏ test.
+- **Toàn bộ test suite pass;** ruff sạch.
+
+## 8. Chưa kiểm hoặc chưa có
+
+- **Bảng slot của Super League** đọc từ hình vẽ PDF năm 2025. Trái/phải suy từ hướng nhìn của hình (mặt trước: bên trái hình là bên phải người mặc). Chưa ai đối chiếu với văn bản quy định chữ, và chưa có bản 2026.
+- **Bảng brand→slot của Bradford** do mình đọc từ ảnh kit, chưa được CLB duyệt (`placements_source: kit_image`).
+- **Pose anchor của slot** chọn theo zone gần nhất trong `bodyzones`. Doc 05 đo pose chỉ khớp quy định kit 50–60 %, nên anchor chỉ dùng để tách brand ở ≥ 2 slot, không dùng để định slot.
+- **Chưa thử với CLB thứ hai.** Club Pack công khai của các CLB Super League khác (Phase 0, khoảng 1 ngày) là phép thử thật của schema.
+- **3a.3 phần dashboard và 3a.4** (gallery broadcast hoá, chữ ký màu LAB của kit) chưa làm. 3a.4 cần ảnh kit tách nền: ảnh kit của Fourex có nền tối và trình bày cả bộ.

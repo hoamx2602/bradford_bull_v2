@@ -11,6 +11,7 @@ from app.api import (
     routes_analyses,
     routes_health,
     routes_jobs,
+    routes_registry,
     routes_scenes,
     routes_settings,
     routes_teamrefs,
@@ -50,6 +51,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_jobs.router)
     app.include_router(routes_analyses.router)
     app.include_router(routes_scenes.router)
+    app.include_router(routes_registry.router)
     app.include_router(routes_teamrefs.router)
     app.include_router(routes_settings.router)
     return app
