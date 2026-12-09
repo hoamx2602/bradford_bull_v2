@@ -15,11 +15,11 @@
 
 | Phần | Đường dẫn |
 |---|---|
-| Code | `backend/app/generic/synth/kit_paste.py` (gói riêng `synth/`, mỗi bước sau thêm một module) |
-| Test cơ chế | `backend/tests/test_generic_synth.py` (14 test, ảnh tổng hợp) |
+| Code | `backend/app/generic/synth/kit_paste.py`, `view_pose.py` (góc nhìn) (gói riêng `synth/`, mỗi bước sau thêm một module) |
+| Test cơ chế | `backend/tests/test_generic_synth.py`, `test_generic_view_pose.py` (ảnh tổng hợp) |
 | Tạo mẫu + sheet so sánh | `backend/scripts/synth_kit_paste.py` → `DATA_ROOT/results/synth_kit_2026-12-09/` (`samples/`, `compare.jpg`, `summary.json`) |
 | Đo | `scripts/e0_constrained.py --galleries broadcast kitpaste broadcast+kitpaste` → `DATA_ROOT/results/synth_kit_2026-12-09/e0/` (`report_views8.json`, `report_views21.json`) |
-| Tham số | `GENERIC_SYNTH_SIZES_PX`, `GENERIC_SYNTH_BEND_MAX`, `_FOLD_AMP`, `_FOLD_SHADE`, `_PRINT_VISIBLE`, `_VIEWS_PER_SIZE`, `_LOGO_WIDTH`, `_PATCHES_PER_PICTURE`, `_FABRIC_COLOUR_TOL` |
+| Tham số | `GENERIC_SYNTH_SIZES_PX`, `GENERIC_SYNTH_BEND_MAX`, `_FOLD_AMP`, `_FOLD_SHADE`, `_PRINT_VISIBLE`, `_VIEWS_PER_SIZE`, `_LOGO_WIDTH`, `_PATCHES_PER_PICTURE`, `_FABRIC_COLOUR_TOL`, `_ROLL_SD_DEG`, `_ROLL_WIDE_SHARE`, `_ROLL_MAX_DEG`, `_YAW_MAX_DEG`, `_PITCH_MAX_DEG`, `_VIEW_FOCAL` |
 
 Phần camera (phối cảnh, nhoè, ám màu, thu nhỏ, JPEG) dùng chung `gallery.camera`, tách từ `gallery.render`. Output của gallery cũ không đổi: cùng hash trên mẫu cố định, E0 cho đúng số cũ (0,6192 / 0,7845).
 
@@ -40,7 +40,13 @@ Mô phỏng từng điều đó, mọi kích thước đều tương đối (the
    - Nếp gấp: biên độ tối đa `FOLD_AMP` × chiều cao logo, bước sóng khoảng bề rộng logo. Nếp vừa đẩy lệch phần in, vừa đổ bóng theo độ nghiêng của vải về một hướng sáng ngẫu nhiên: ±`FOLD_SHADE` khi vải nghiêng 30°, nếp nông thì bóng nhạt tương ứng.
 3. **`paste`**: phần in nhân với độ sáng tương đối của vải, nên mang theo bóng và texture có sẵn trong ảnh kit. Độ sáng được làm mượt ở đúng cỡ điểm ảnh của ảnh gốc, có sàn mềm, để nhiễu JPEG trên vải gần đen không bị khuếch đại.
    - Chọn mực in: nếu < 60 % điểm ảnh của file nổi lên trên màu vải, dùng bản một màu tương phản nhất. CLB in bản đọc được trên áo: Top Notch có chữ trắng trong file, in trên áo trắng thì thành chữ đen; MCP navy trên áo đen thành trắng.
-4. **`views`**: cắt như crop của detection, qua `gallery.camera`. Mỗi mẫu chọn đều một kit trước, rồi mới chọn mảnh vải trong kit đó.
+4. **`view_pose`** (thêm 2026-12-09): góc nhìn của mảnh áo đã in.
+   - Ba góc: nghiêng trong mặt phẳng (cầu thủ nghiêng người, va chạm, nằm sân), xoay ngang (thân quay đi nên logo hẹp lại), và góc từ trên xuống (camera đặt cao, thân cúi). Phép chiếu dùng camera ở xa, gần như affine.
+   - Trước khi xoay, mảnh vải được nối dài bằng chính vải không có logo (lật gương). Vì vậy góc ảnh không bao giờ trống, cũng không có logo bị lật gương.
+   - Box vẫn là hình chữ nhật thẳng, nên logo nghiêng thì box chứa nhiều vùng xung quanh hơn, đúng như box detect thật.
+   - Khoảng góc hiện là **ước lượng [SL]**: nghiêng chuẩn 15°, 15 % mẫu nghiêng bất kỳ tới 90°; xoay ngang tới 60°; từ trên xuống tới 30°. Sẽ thay bằng phân bố đo từ pose trên trận đầy đủ.
+   - `gallery.camera` không còn thêm méo phối cảnh ngẫu nhiên cho các mẫu này, vì góc đã nằm trong mẫu.
+5. **`views`**: cắt như crop của detection, qua `gallery.camera`. Mỗi mẫu chọn đều một kit trước, rồi mới chọn mảnh vải trong kit đó.
 
 ## 3. Kết quả đo [ĐO-DA]
 
@@ -91,7 +97,13 @@ Chưa kiểm:
 
 Công dụng dự kiến nhưng chưa đo: làm **dữ liệu train** cho localizer một class "logo" (Phase 1) và matcher học (Phase 2). Mỗi mẫu đã có sẵn box của logo, nền thật của CLB và biến dạng của vải. Đó mới là nơi "giống thật" có giá trị.
 
-Đề xuất bước 2 (có góp ý của review 04, `bradford_bulls_research/notes/2026-12-09_review-04-synth-kit-step1.md`):
+**Review 05 (chuyên gia CV/detection, `bradford_bulls_research/notes/2026-12-09_review-05-cv-detection-synth-data.md`) đề xuất đổi hướng; chờ người dùng quyết định:**
+- Vẽ logo trực tiếp lên áo cầu thủ trong frame thật, theo tứ giác thân lấy từ pose, thay cho dán mảnh vải giả.
+- Rủi ro lớn nhất là logo thật không có nhãn trong frame nền. Rủi ro thứ hai là độ phân giải ở đầu vào model: cạnh ngắn logo ở input 896 khoảng 13/19/37 px (10 %/50 %/90 %) [ĐO-DA, review 05].
+- Mẫu giả nét, tương phản và bão hoà gấp khoảng 2 lần crop thật [ĐO-DA, review 05].
+- AUC giả/thật trên SigLIP đã bão hoà (0,998), nên không dùng làm gate được.
+
+Đề xuất bước 2 cũ (có góp ý của review 04, `bradford_bulls_research/notes/2026-12-09_review-04-synth-kit-step1.md`):
 1. Dán logo đúng **vị trí slot** trên ảnh kit, lấy cả dải màu và đường may quanh nó.
 2. Dán vùng thân áo đó lên thân cầu thủ trong frame broadcast thật, định vị bằng keypoint pose, để model thấy cả cỏ, khán đài và biển quảng cáo. Xuất box theo định dạng train.
 3. Train một localizer một class "logo" mới, thư mục riêng, không động tới RF-DETR cũ. Train kèm **nhóm đối chứng**: cùng công thức nhưng logo dán phẳng. Chênh lệch giữa hai nhóm mới là giá trị của bước 1.

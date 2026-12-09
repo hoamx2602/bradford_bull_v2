@@ -149,7 +149,8 @@ def main() -> int:
     # gallery cache key part: the artwork bytes and the code that renders them
     entry = reg.club_entry(args.club)
     art = hashlib.sha1(Path(G.__file__).read_bytes() + Path(artefacts_mod.__file__).read_bytes()
-                       + Path(kit_paste.__file__).read_bytes())
+                       + Path(kit_paste.__file__).read_bytes()
+                       + (Path(kit_paste.__file__).parent / "view_pose.py").read_bytes())
     for b in brands:
         for f in entry.pack.brands[b].logos:
             fp = entry.base_dir / f
@@ -220,7 +221,11 @@ def main() -> int:
                                              s.generic_synth_fold_shade, s.generic_synth_print_visible,
                                              s.generic_synth_views_per_size, s.generic_crop_pad, args.kit,
                                              s.generic_synth_logo_width, s.generic_synth_patches_per_picture,
-                                             s.generic_synth_fabric_colour_tol, s.generic_synth_sizes_px, kit_digest]
+                                             s.generic_synth_fabric_colour_tol, s.generic_synth_sizes_px,
+                                             s.generic_synth_roll_sd_deg, s.generic_synth_roll_wide_share,
+                                             s.generic_synth_roll_max_deg, s.generic_synth_yaw_max_deg,
+                                             s.generic_synth_pitch_max_deg, s.generic_synth_view_focal,
+                                             kit_digest]
                                             ).encode()).hexdigest()[:8]
         embs = {}
         for gname in ("plain", "broadcast", "kitpaste"):

@@ -452,6 +452,18 @@ class Settings(BaseSettings):
     generic_synth_logo_width: list[float] = [0.4, 0.75]
     generic_synth_patches_per_picture: int = Field(default=24, ge=1)
     generic_synth_fabric_colour_tol: float = Field(default=40.0, gt=0)
+    # View angles of the printed shirt (design/15 §2.5), estimates [SL] until pose
+    # statistics of full matches replace them: in-plane lean mostly upright
+    # (normal, sd) with a share of views at any lean up to the max (contact,
+    # players on the ground); body turned away up to YAW_MAX; camera elevation
+    # and torso lean up to PITCH_MAX; camera distance in window sizes (far =
+    # nearly affine, as broadcast cameras are).
+    generic_synth_roll_sd_deg: float = Field(default=15.0, ge=0, le=90)
+    generic_synth_roll_wide_share: float = Field(default=0.15, ge=0, le=1)
+    generic_synth_roll_max_deg: float = Field(default=90.0, ge=0, le=180)
+    generic_synth_yaw_max_deg: float = Field(default=60.0, ge=0, le=80)
+    generic_synth_pitch_max_deg: float = Field(default=30.0, ge=0, le=80)
+    generic_synth_view_focal: float = Field(default=4.0, gt=0.5)
     # Per-match normalisation of brand scores (z-score per brand over the crops
     # of one match) against "hub" brands; matches with fewer crops are left raw.
     # 0 = off. Off by default: E0 2026-12-09 gave +7 pts on SigLIP v1 and -3 pts

@@ -16,7 +16,8 @@ embedding sees. We model them from the club pack alone:
 3. `paste`: the logo printed on that surface, shaded by the fabric's relative
    luminance and the folds; a light logo on a light patch is swapped for the
    single-ink variant that contrasts (as clubs print white marks on dark kits).
-4. `views`: cut like a detection crop and passed through `gallery.camera`.
+4. `views`: turned to a random view angle (`view_pose`), cut like a detection
+   crop and passed through `gallery.camera`.
 
 Every size is relative (logo height, patch width), so the result does not
 depend on the resolution of the files. Pure image functions (numpy, PIL,
@@ -61,6 +62,8 @@ class KitSample:
     image: Image.Image          # the patch with the logo printed on it (RGB)
     box: tuple[int, int, int, int]   # logo bounding box in `image`
     ink: str                    # "file" or "mono" (single-ink variant used)
+    alpha: np.ndarray           # (H, W) float32 0-1, the print's coverage of `image`
+    fabric: Image.Image         # `image` without the print (same lighting and folds)
 
 
 def fabric_patches(kit_image: Path, n: int, rng: np.random.Generator, size_frac: float = 0.09,
@@ -236,18 +239,23 @@ def paste(logo: Image.Image, patch: Image.Image, rng: np.random.Generator, *, be
         return None
     ys, xs = np.nonzero(mask)
     box = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
-    return KitSample(Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)), box, ink)
+    return KitSample(Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)), box, ink,
+                     alpha[..., 0].astype(np.float32),
+                     Image.fromarray(np.clip(pa * shade, 0, 255).astype(np.uint8)))
 
 
 def crop_view(sample: KitSample, short_px: int, rng: np.random.Generator, pad: float,
               motion: float, cast: float) -> Image.Image:
     """The sample cut like a detection crop (`pad` x the box's long side around
-    it) and passed through the camera chain to a logo short side of `short_px`."""
+    it) and passed through the camera chain to a logo short side of `short_px`.
+    No extra perspective jitter: the view angles are already in the sample
+    (`view_pose.turn`)."""
     x0, y0, x1, y1 = sample.box
     m = round(pad * max(x1 - x0, y1 - y0))
     W, H = sample.image.size
     crop = sample.image.crop((max(0, x0 - m), max(0, y0 - m), min(W, x1 + m), min(H, y1 + m)))
-    return G.camera(crop, short_px / max(1, min(x1 - x0, y1 - y0)), rng, motion=motion, cast=cast)
+    return G.camera(crop, short_px / max(1, min(x1 - x0, y1 - y0)), rng, motion=motion, cast=cast,
+                    perspective=0.0)
 
 
 def views(logo: Image.Image, fabrics: list[list[Image.Image]], sizes_px: list[int], per_size: int,
@@ -256,6 +264,8 @@ def views(logo: Image.Image, fabrics: list[list[Image.Image]], sizes_px: list[in
     picks a fabric group (one kit picture) uniformly, then a patch in it, so a
     picture with more plain windows does not get more views. Patches the logo
     cannot be printed on visibly are skipped."""
+    from app.generic.synth import view_pose as VP           # imports KitSample from here
+
     rng = np.random.default_rng(seed)
     out = []
     groups = [g for g in fabrics if g]
@@ -272,6 +282,8 @@ def views(logo: Image.Image, fabrics: list[list[Image.Image]], sizes_px: list[in
                             print_visible=settings.generic_synth_print_visible,
                             max_solidity=settings.generic_gallery_mono_max_solidity,
                             width_frac=tuple(settings.generic_synth_logo_width))
+                if smp is not None:
+                    smp = VP.turn(smp, VP.sample_angles(rng, settings), settings.generic_synth_view_focal)
                 if smp is not None:
                     out.append(crop_view(smp, size, rng, settings.generic_crop_pad,
                                          settings.generic_gallery_motion, settings.generic_gallery_cast))
