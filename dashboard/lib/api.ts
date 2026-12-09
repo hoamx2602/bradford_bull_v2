@@ -9,6 +9,10 @@ import type {
   AiCriterion,
   LocationBreakdown,
   LocationOverrideInput,
+  RegistrySummary,
+  RegistryIssue,
+  RegistryCandidates,
+  ClubUploadResult,
 } from './types'
 
 export const API_BASE =
@@ -309,5 +313,40 @@ export async function buildTeamRefs(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ extractId, assignments }),
   })
+  return asJson(res)
+}
+
+// ── Registry (design/13) ───────────────────────────────────────────────────
+export async function getRegistry(): Promise<RegistrySummary> {
+  return asJson(await fetch(`${API_BASE}/api/registry`))
+}
+
+export async function validateRegistry(): Promise<RegistryIssue[]> {
+  return (await asJson<{ issues: RegistryIssue[] }>(await fetch(`${API_BASE}/api/registry/validate`))).issues
+}
+
+export async function getCandidates(
+  club: string, kit: string, slot?: string, on?: string,
+): Promise<RegistryCandidates> {
+  const q = new URLSearchParams({ kit })
+  if (slot) q.set('slot', slot)
+  if (on) q.set('on', on)
+  return asJson(await fetch(`${API_BASE}/api/registry/clubs/${encodeURIComponent(club)}/candidates?${q}`))
+}
+
+/** Upload a Club Pack zip. Validation errors (422) and unusable zips (400) are
+ *  results to show, not exceptions; anything else throws. */
+export async function uploadClubPack(file: File): Promise<ClubUploadResult> {
+  const form = new FormData()
+  form.append('file', file)
+  const res = await fetch(`${API_BASE}/api/registry/clubs`, { method: 'POST', body: form })
+  if (res.status === 201) return { status: 'stored', ...(await res.json()) }
+  if (res.status === 422) {
+    const body = await res.json()
+    // a pack that fails schema parsing comes back as FastAPI's own 422 shape
+    if (Array.isArray(body.issues)) return { status: 'rejected', club: body.club ?? '', issues: body.issues }
+    return { status: 'unusable', detail: JSON.stringify(body.detail ?? body) }
+  }
+  if (res.status === 400) return { status: 'unusable', detail: (await res.json()).detail ?? res.statusText }
   return asJson(res)
 }

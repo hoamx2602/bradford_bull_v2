@@ -11,7 +11,9 @@
 > - CLI `scripts/registry_validate.py`;
 > - pack thật cho Super League (từ quy định RFL 2025) và Bradford (đọc từ ảnh kit 2025/26).
 >
-> **Chưa có:** màn onboarding trên dashboard (3a.3), artefact tự sinh khi upload pack (3a.4: gallery, chữ ký màu kit), nối registry vào pipeline (3b.4/3b.5).
+> - màn onboarding trên dashboard (`/registry`, 2026-12-09): danh sách pack, kết quả validator, upload Club Pack (zip) kèm danh sách lỗi/cảnh báo, tra tập brand ứng viên theo kit/slot. Đã thử trên trình duyệt với backend tạm (DB và storage riêng): pack có lỗi bị từ chối và hiện đúng mã lỗi; pack hợp lệ được lưu và hiện ngay trong danh sách.
+>
+> **Chưa có:** artefact tự sinh khi upload pack (3a.4: gallery, chữ ký màu kit); nối registry vào pipeline (3b.4/3b.5). Gallery hiện chỉ dựng trong script E0 ([doc 14](14-e0-day0-matcher.md)).
 
 ---
 

@@ -311,3 +311,51 @@ export interface LocationOverrideInput {
   humanAiPercentage?: number | null
   notes?: string | null
 }
+
+// ── Registry (backend app/api/routes_registry.py; design/13) ──────────────
+export interface RegistryIssue {
+  level: 'error' | 'warning'
+  code: string
+  where: string
+  message: string
+}
+
+export interface RegistryLeagueVersion {
+  validFrom: string
+  season: string
+  origin: 'git' | 'upload'
+  slots: number
+}
+
+export interface RegistryClubVersion {
+  validFrom: string
+  season: string
+  origin: 'git' | 'upload'
+  kits: string[]
+  brands: number
+  placementsSource: string
+}
+
+export interface RegistrySummary {
+  leagues: { league: string; versions: RegistryLeagueVersion[] }[]
+  clubs: { club: string; name: string; league: string; versions: RegistryClubVersion[] }[]
+  fixtures: number
+  errors: number
+  warnings: number
+}
+
+export interface RegistryCandidates {
+  club: string
+  kit: string
+  slot: string | null
+  on: string | null
+  // brand key -> slot ids it occupies on that kit (league-mandatory logos included)
+  brands: Record<string, string[]>
+}
+
+// POST /api/registry/clubs: 201 stored (warnings only), 422 rejected (errors),
+// 400 not a usable zip.
+export type ClubUploadResult =
+  | { status: 'stored'; club: string; validFrom: string; issues: RegistryIssue[] }
+  | { status: 'rejected'; club: string; issues: RegistryIssue[] }
+  | { status: 'unusable'; detail: string }

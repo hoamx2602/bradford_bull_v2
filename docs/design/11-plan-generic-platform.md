@@ -4,7 +4,7 @@
 >
 > **Trạng thái 2026-12-09 (E0):** Phase 0 đã chạy, xem [doc 14](14-e0-day0-matcher.md). Ngực/lưng 0,78 (CI 0,71–0,83) với prior mềm theo pose, nên **G0 = dải 70–85%**: làm tiếp, Phase 2 là điều kiện trước khi bán day-0. Kết luận còn chờ đo trên trận đầy đủ chưa xem.
 >
-> **Trạng thái 2026-12-09 (3a):** Phase 3a đang làm trên nhánh `feat/generic-platform`. Backend xong (schema, validator, API, pack Super League + Bradford), xem [doc 13](13-registry-packs.md); màn onboarding dashboard và 3a.4 chưa làm.
+> **Trạng thái 2026-12-09 (3a):** Phase 3a đang làm trên nhánh `feat/generic-platform`. Backend (schema, validator, API, pack Super League và Bradford) và màn onboarding `/registry` đã xong, xem [doc 13](13-registry-packs.md). 3a.4 chưa làm.
 >
 > **Trạng thái 2026-11-29: chưa bắt đầu** (`backend/app/generic/` chưa có). Các tiền đề ở §1 sau đợt review doc 01–09:
 > - **T1** (đồng bộ dataset + video full-match từ máy Windows): **chưa**. Đây cũng là chặn của 02b L9, 04b T10, 09b E1/E3.
