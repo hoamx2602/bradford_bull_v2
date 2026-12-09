@@ -3,6 +3,10 @@
 players of real broadcast frames, with COCO labels (positive boxes + ignore masks),
 review sheets and realism statistics against real crops.
 
+Each video is first profiled without labels (OUT/profiles/<video>.json: CRF
+calibrated on its keyframes, ink colour and contrast of its real kit prints;
+design/16 §2.8), unless --no-profile.
+
 Writes OUT/images/*.jpg, OUT/ignore/*.png (ignore mask per image),
 OUT/annotations.json (COCO; ignore pieces are iscrowd=1 with RLE masks),
 OUT/review/ (frames with boxes and ignore tint, synthetic vs real crop sheet)
@@ -29,6 +33,7 @@ from app.generic import gallery as G  # noqa: E402
 from app.generic.registry import load_registry  # noqa: E402
 from app.generic.registry.validator import image_problem  # noqa: E402
 from app.generic.synth import coco, degrade, frame_render, people, realism  # noqa: E402
+from app.generic.synth import profile as R  # noqa: E402
 
 # The diagnosis clips (design/14). Clips C and F stay out: held back for evaluation.
 CLIPS = REPO_ROOT.parent / "bradford_bulls_deliverables" / "artifacts" / "client_verification_2026-10-28" / "clips"
@@ -64,6 +69,8 @@ def main() -> int:
     ap.add_argument("--real", type=Path, default=DATA_ROOT / "results" / "e0_2026-12-09",
                     help="E0 folder with crops/ (real crops for the realism check)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--no-profile", action="store_true",
+                    help="settings ranges instead of each video's render profile (design/16 §2.8)")
     args = ap.parse_args()
 
     import cv2
@@ -91,17 +98,34 @@ def main() -> int:
     images, anns, crops, chains = [], [], [], Counter()
     sizes, sizes_in, visible, slots_seen, weak = [], [], [], Counter(), 0
     ignore_share = []
+    detect = lambda bgr: people.detect_people(bgr, seg, pose, dev, s.generic_synth_frame_imgsz,  # noqa: E731
+                                              s.generic_synth_frame_conf, s.generic_synth_frame_ignore_conf)
+    profiles, drawn = {}, {}
     for video in args.videos:
+        prof = None
+        if not args.no_profile:
+            path = args.out / "profiles" / f"{video.stem}.json"
+            prof = R.Profile.load(path) if path.exists() else R.build(
+                video, frames(video, s.generic_synth_profile_every_sec), detect, s)
+            prof.save(path)
+            profiles[video.name] = prof
+            print(f"  profile {video.name}: crf {prof.crf}, {len(prof.prints)} real prints on {prof.shirts} shirts")
+        drawn[video.name] = []
         for fno, bgr in frames(video, args.every_sec):
             if args.max_frames and len(images) >= args.max_frames:
                 break
-            ppl, extra = people.detect_people(bgr, seg, pose, dev, s.generic_synth_frame_imgsz,
-                                              s.generic_synth_frame_conf, s.generic_synth_frame_ignore_conf)
+            ppl, extra = detect(bgr)
             rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-            r = frame_render.render_frame(rgb, ppl, extra, pack, slots, args.kit, logos, rng, s)
+            r = frame_render.render_frame(rgb, ppl, extra, pack, slots, args.kit, logos, rng, s, prof)
             labels = [lb for lb in r.labels if lb.kind == "logo"]
             weak += len(r.labels) - len(labels)
-            out, info = degrade.broadcast(r.frame, rng, s)
+            out, info = degrade.broadcast(r.frame, rng, s, prof.crf if prof else None)
+            for lb, (x0, y0, st) in zip(r.labels, r.strokes):     # contrast after the chain
+                if lb.kind == "logo":
+                    hh, ww = st.shape
+                    got = R.print_contrast(out[y0:y0 + hh, x0:x0 + ww], st, ~r.ignore[y0:y0 + hh, x0:x0 + ww])
+                    if got:
+                        drawn[video.name].append((min(lb.box[2] - lb.box[0], lb.box[3] - lb.box[1]), got[0]))
             chains[info["codec"]] += 1
             name = f"{video.stem.split('_')[0]}_{fno:05d}.jpg"
             Image.fromarray(out).save(args.out / "images" / name, quality=95)
@@ -118,7 +142,8 @@ def main() -> int:
                 anns.append({"id": len(anns) + 1, "image_id": iid, "category_id": 1,
                              "bbox": [x0, y0, x1 - x0, y1 - y0], "area": (x1 - x0) * (y1 - y0),
                              "iscrowd": 0, "brand": lb.brand, "slot": lb.slot,
-                             "visible": round(lb.visible, 3), "ink": round(lb.ink, 1)})
+                             "visible": round(lb.visible, 3), "ink": round(lb.ink, 1),
+                             "contrast": lb.contrast})
                 short = min(x1 - x0, y1 - y0)
                 sizes.append(short)
                 sizes_in.append(short * s.generic_synth_model_input_px / max(w, h))
@@ -150,6 +175,10 @@ def main() -> int:
         "realism": {"synthetic": realism.by_size(crops), "real": realism.by_size(real),
                     "note": "medians per logo short side, low-saturation shirts only (realism.by_size)"},
         "videos": [v.name for v in args.videos], "everySec": args.every_sec,
+        "profiles": {name: {"crf": p.crf, "realPrints": len(p.prints), "shirts": p.shirts, "frames": p.frames,
+                            "contrast": {"real": R.contrast_by_size([(q.short_px, q.contrast) for q in p.prints]),
+                                         "drawnAfterChain": R.contrast_by_size(drawn[name])}}
+                     for name, p in profiles.items()},
     }
     (args.out / "summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps(summary, indent=1))

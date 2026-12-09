@@ -57,14 +57,23 @@ def jpeg420(frame: np.ndarray, quality: int) -> np.ndarray:
         return np.asarray(im.convert("RGB")).copy()
 
 
-def broadcast(frame: np.ndarray, rng: np.random.Generator, settings) -> tuple[np.ndarray, dict]:
-    """The frame after a random resample and encode; returns it and what was done."""
-    lo, hi = settings.generic_synth_frame_scale
-    scale = float(rng.uniform(lo, hi))
-    crf = int(rng.integers(settings.generic_synth_crf[0], settings.generic_synth_crf[1] + 1))
+def broadcast(frame: np.ndarray, rng: np.random.Generator, settings, crf_choices: list[int] | None = None
+              ) -> tuple[np.ndarray, dict]:
+    """The frame after a resample and encode; returns it and what was done.
+    `crf_choices`: the video's own calibrated CRFs (profile.calibrate_crf);
+    then no resample either, the footage is at its own resolution and the
+    prints' softness is matched to its real prints. Otherwise random within
+    the settings' ranges."""
+    if crf_choices:
+        scale, crf = 1.0, int(crf_choices[int(rng.integers(len(crf_choices)))])
+    else:
+        lo, hi = settings.generic_synth_frame_scale
+        scale = float(rng.uniform(lo, hi))
+        crf = int(rng.integers(settings.generic_synth_crf[0], settings.generic_synth_crf[1] + 1))
     out = resample(frame, scale)
     h, w = out.shape[:2]
     if shutil.which("ffmpeg") and h % 2 == 0 and w % 2 == 0:
-        return h264(out, crf), {"scale": round(scale, 3), "codec": "h264", "crf": crf}
+        return h264(out, crf), {"scale": round(scale, 3), "codec": "h264", "crf": crf,
+                                "source": "profile" if crf_choices else "settings"}
     q = int(np.interp(crf, [18, 40], [92, 40]))
     return jpeg420(out, q), {"scale": round(scale, 3), "codec": "jpeg420", "quality": q}

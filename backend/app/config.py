@@ -538,6 +538,23 @@ class Settings(BaseSettings):
     # Whole-frame broadcast chain: resample factor range, x264 CRF range.
     generic_synth_frame_scale: list[float] = [0.6, 1.0]
     generic_synth_crf: list[int] = [23, 33]
+    # Render profile (design/16 §2.8), measured per video without labels: CRF
+    # calibrated on up to PROFILE_KEYFRAMES keyframes; real prints sampled
+    # every PROFILE_EVERY_SEC. A drawn print takes a real ink seen on shirts
+    # within PROFILE_BASE_DIST (CIELAB) of its shirt's colour (share
+    # PROFILE_INK_SHARE; only inks reading at least PROFILE_MIN_CONTRAST), and
+    # is faded to no more contrast than a real print of about its size there.
+    generic_synth_profile_keyframes: int = Field(default=8, ge=1)
+    generic_synth_profile_every_sec: float = Field(default=1.0, gt=0)
+    generic_synth_profile_base_dist: float = Field(default=20.0, gt=0)
+    generic_synth_profile_ink_share: float = Field(default=0.8, ge=0, le=1)
+    generic_synth_profile_min_contrast: float = Field(default=15.0, ge=0)
+    # Real "prints" smaller than this are mostly folds, shadows and stripe edges:
+    # not used as ink or contrast references.
+    generic_synth_profile_min_px: float = Field(default=16.0, ge=1)
+    # A real ink measured as seen is pushed at most this many times farther from
+    # the shirt colour when the drawn print reads weaker than the real ones.
+    generic_synth_profile_max_reink: float = Field(default=6.0, ge=1)
     # Per-match normalisation of brand scores (z-score per brand over the crops
     # of one match) against "hub" brands; matches with fewer crops are left raw.
     # 0 = off. Off by default: E0 2026-12-09 gave +7 pts on SigLIP v1 and -3 pts

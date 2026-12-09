@@ -80,6 +80,32 @@ def layout(pack: ClubPack, slots: dict[str, Slot], kit: str, facing: str,
     return out
 
 
+def recolour(art: Image.Image, ink: tuple[int, int, int], max_solidity: float) -> Image.Image | None:
+    """The artwork's mark (gallery.mono_variants: plate and badge fill left
+    out) in one `ink`, or None when the mark is not separable or is a blob."""
+    from app.generic import gallery as G
+
+    variants = G.mono_variants(art, max_solidity=max_solidity)
+    if not variants:
+        return None
+    a = np.asarray(variants[0]).copy()
+    a[..., :3] = ink
+    return Image.fromarray(a, "RGBA")
+
+
+def reinked(wp: Warped, ink: tuple[float, float, float]) -> Warped:
+    """The same one-ink print in another `ink` (premultiplied stack)."""
+    st = wp.stack.copy()
+    st[..., :3] = np.asarray(ink, np.float32) * (st[..., 3:4] / 255.0)
+    return Warped(st, wp.box)
+
+
+def faded(wp: Warped, strength: float) -> Warped:
+    """The same print at `strength` (0-1) of its ink: worn, thin or washed-out
+    prints read weaker than the artwork."""
+    return Warped(wp.stack * float(np.clip(strength, 0.0, 1.0)), wp.box)
+
+
 def torso_map(t: Torso) -> np.ndarray:
     """Homography from torso coordinates (unit square) to the frame."""
     import cv2

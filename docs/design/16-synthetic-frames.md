@@ -15,6 +15,7 @@
 | Xoá bản in thật, sọc, hạt vải, độ nét | `backend/app/generic/synth/erase.py` |
 | Bố cục slot, chiếu bản in lên thân, trộn, khớp độ mờ | `backend/app/generic/synth/printing.py` |
 | Mask ignore → COCO RLE | `backend/app/generic/synth/coco.py` |
+| Hồ sơ render của từng video (CRF, màu mực, tương phản) | `backend/app/generic/synth/profile.py`, test `backend/tests/test_generic_profile.py` |
 | Chuỗi broadcast cho cả frame | `backend/app/generic/synth/degrade.py` |
 | Thống kê độ thật (không nhãn) | `backend/app/generic/synth/realism.py` |
 | Test cơ chế | `backend/tests/test_generic_frame_render.py` |
@@ -46,7 +47,11 @@ Một detector học bất cứ dấu hiệu nào tách được positive khỏi
    - Bẻ cong và nếp gấp (`kit_paste.surface`), chiếu bằng homography vai–hông, lấy ánh sáng của áo.
    - Độ mờ được chọn để **độ nét bằng bản in thật gần nhất trên chính người đó** (đo từng nét), nếu không có thì lấy trung vị của frame, cuối cùng mới dùng khoảng 1–2 px.
    - Chỉ vẽ lên pixel của chính người đó, không đè lên tay hay bàn tay (pixel gần màu da của người đó hơn màu áo). Ai đứng trước thì mask đã thuộc về người đó, nên che khuất có sẵn.
-7. **Chuỗi broadcast cho cả frame** (`degrade`): resample 0,6–1× rồi H.264 4:2:0 với CRF 23–33. Logo và nền chịu cùng một chuỗi.
+7. **Chuỗi broadcast cho cả frame** (`degrade`). Logo và nền chịu cùng một chuỗi: CRF lấy từ hồ sơ của video, giữ độ phân giải gốc (bước 8). Không có hồ sơ (`--no-profile`) thì resample 0,6–1× rồi H.264 4:2:0 với CRF 23–33.
+8. **Hồ sơ render** (`profile`). Đo trên chính video, không cần nhãn, trước khi sinh; lưu ở `OUT/profiles/<video>.json`. Lý do: khoảng cố định không mô tả video nào cụ thể, và bản in giả đậm hơn bản in thật thì model sẽ học vẻ ngoài đó (review 07).
+   - **CRF:** với mỗi keyframe (`ffprobe`), chọn CRF mà libx264 tốn số byte gần nhất với số byte video đã tốn cho chính frame đó. Frame đã giải mã mất chi tiết, nên kết quả lệch về phía nén nhẹ.
+   - **Bản in thật:** mỗi bản in tìm được trên áo dùng được (cùng bước 2–3), lấy màu nền áo, màu mực "như nhìn thấy" (nửa nét xa màu vải nhất), độ tương phản Lab so với vòng vải quanh nó (`print_contrast`) và cỡ. Chỉ bản in ≥ 16 px và tương phản ≥ 15 được làm tham chiếu; nhỏ hơn thì phần lớn là nếp gấp, bóng, mép sọc.
+   - **Khi in:** 80 % lượt in dùng một màu mực thật lấy từ áo cùng màu nền (Lab < 20). Rồi tương phản của bản in (đo bằng cùng `print_contrast`) được kéo về một giá trị lấy mẫu từ bản in thật cỡ ×0,5–2 trên áo đó: mạnh hơn thì làm nhạt mực, yếu hơn thì đẩy mực xa màu vải (tối đa ×6). Màu mực đo được đã bị nhoè và nén một lần, rồi bộ sinh lại làm mờ thêm.
 
 ## 3. Quy ước nhãn
 
@@ -97,11 +102,36 @@ Script: `bradford_bulls_research/notes/2026-12-09_review-07-scripts/`. Mẫu ch�
   - Model này là closed-set, học đúng bản in thật của 16 brand. Nên đây là chỉ báo về độ giống, không phải giới hạn của detector mới.
 - Recall của RF-DETR cũ trên positive giả ở conf 0,1: 0,05 / 0,16 / 0,33 cho 16–24 / 24–48 / ≥ 48 px. Review 06 đặt mục tiêu ≥ 0,5 cho 24–48 px, **chưa đạt**. Hai nguyên nhân đã thấy: tương phản cao hơn thật (mực đen, đậm) và nét chữ dày hơn bản in thật.
 
+### 5.1 Hồ sơ render [ĐO-DA]
+
+`summary.json` → `profiles`. Tương phản (Lab) của bản in thật vs logo vẽ, đo sau chuỗi nén, trung vị:
+
+| Clip | CRF | Bản in thật (số áo) | Thật 16–32 / 32–64 px | Vẽ 16–32 / 32–64 px (n) |
+|---|---|---|---|---|
+| A | 14 | 290 (39) | 18,1 / 20,8 | 14,0 (10) / – |
+| D | 14–16 | 377 (64) | 17,7 / 19,5 | 13,3 (15) / – |
+| E | 14 | 424 (44) | 27,9 / 16,1 | 31,9 (15) / 23,9 (5) |
+| G | 14 | 214 (24) | 17,7 / 17,6 | – / 11,3 (4) |
+| H | 14 | 2.030 (200) | 33,5 / 38,1 | 25,8 (29) / 23,6 (19) |
+
+- **CRF chạm sàn của lưới (14) ở mọi clip.** 5 clip này nén nhẹ (1080p 7,6 Mbps), nên chuỗi thêm vào gần như không làm mất gì. Cách đo lệch về phía nén nhẹ, nên đây là cận dưới.
+- **Tương phản:** khớp ở E. Ở H, logo vẽ vẫn nhạt hơn thật khoảng 0,7×. Ở A và D, chênh lệch nằm trong khoảng ±25 %.
+- **Kiểm tra bằng RF-DETR cũ:**
+  - recall trên logo giả 24–48 px (conf 0,1): 0,16 → **0,35** khi bật hồ sơ;
+  - ghép cặp (vẽ lại cùng brand, cùng chỗ, 39 logo): 35/39 (conf 0,1), 24/39 (0,3), 15/39 (0,5). Không hồ sơ: 32 / 23 / 14. Logo gốc: 39/39. Ở mức tin cậy cao, bản vẽ chưa gần bản thật hơn.
+- **Tác dụng phụ:**
+  - Nén nhẹ theo đúng video làm **vết xoá lộ hơn**: AUC vùng xoá vs vải 0,77 → 0,87. Nén ngẫu nhiên CRF 23–33 trước đây che bớt dấu vết. Vấn đề này đã có từ trước, giờ không còn bị che.
+  - Mép logo vẽ vs thật: AUC 0,63 → 0,67.
+  - Lệch sắc độ > 10: 8 % → 13 %, do lấy mực tham chiếu từ mảng viền áo (§6).
+- Đây là kiểm tra nhất quán trên chính video đã đo, không phải bằng chứng cho video khác.
+
 ## 6. Phạm vi: chưa kiểm
 
 - **Chưa train, chưa có tập đánh giá có nhãn.** Bộ nhãn cũ (584 ảnh, 1.903 box, chỉ logo Bradford áo nhà) nằm trên máy Windows. Chạy các nhóm so sánh của review 05 (chỉ thật, dán phẳng, giả đầy đủ, giả rồi fine-tune), chốt trước khi chạy.
 - **Mọi ngưỡng ở §2–§3 là [SL]**, chỉnh trên 5 clip chẩn đoán. Riêng ngưỡng "bản in > 30 % thân" mới xem phân bố (p90 0,25, loại 4/50 thân); các ngưỡng khác chưa có phân tích độ nhạy.
-- **Bản in giả còn tương phản và đậm hơn bản in thật** (§5). Chưa mô phỏng màu mực của từng CLB (thường xanh than, không đen tuyền), và chưa mô phỏng việc mực bị nén nhạt.
+- **Màu mực tham chiếu lẫn màu viền áo.** Ở H, các mảng chevron đỏ và hổ phách bị tay hoặc mép cắt nên không chạy từ mép tới mép áo, và bị coi là bản in. Vì vậy một phần logo được vẽ bằng màu viền áo. Chưa có cách không cần nhãn để tách chúng khỏi mực của nhà tài trợ.
+- **Độ đậm nét** chưa đo và chưa chỉnh.
+- **CRF chỉ là cận dưới** (chạm sàn lưới). Video nén mạnh hơn (stream mạng, bản ghi màn hình) chưa được thử.
 - **Xoá chưa sạch hết:** khoảng 1/3 logo thật xoá xong vẫn bị RF-DETR cũ nhận ra ở conf 0,5. Đã cho vào ignore, nhưng mất mẫu âm ở những chỗ đó. Sọc kết thúc giữa áo (không chạm biên) bị coi là bản in; nếu nhiều thì cả áo bị loại.
 - **Mới chỉ thân áo.** Logo ở vai, tay áo, quần, tất chưa được vẽ, và các vùng đó là ignore.
 - Chỉ dùng logo của Bradford (16 brand). Review 05 khuyên thêm logo nguồn khác, và loại 16 brand này khỏi lần train dùng để đánh giá.

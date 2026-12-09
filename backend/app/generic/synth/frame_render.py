@@ -35,6 +35,7 @@ from app.generic.registry.schema import ClubPack, Slot
 from app.generic.synth import erase as E
 from app.generic.synth import kit_paste as K
 from app.generic.synth import printing as P
+from app.generic.synth import profile as R
 from app.generic.synth.people import Person, Torso, arm_mask, torso
 
 
@@ -46,6 +47,7 @@ class Label:
     slot: str = ""
     visible: float = 1.0                     # share of the print not hidden
     ink: float = 0.0                         # mean RGB change the print made
+    contrast: float = 0.0                    # profile.print_contrast after drawing (CIELAB)
 
 
 @dataclass
@@ -53,6 +55,7 @@ class Rendered:
     frame: np.ndarray
     labels: list[Label]
     ignore: np.ndarray                       # (H, W) bool
+    strokes: list[tuple[int, int, np.ndarray]]   # per label: (x0, y0, stroke mask cut to its box)
 
 
 @dataclass
@@ -196,7 +199,8 @@ def _target(sh: Shirt, uv: tuple[float, float], frame_sharp: float | None) -> fl
 
 
 def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, frame_sharp: float | None,
-           keep_pos: np.ndarray, weak: np.ndarray, rng: np.random.Generator, settings) -> Label | None:
+           keep_pos: np.ndarray, weak: np.ndarray, rng: np.random.Generator, settings,
+           profile: R.Profile | None = None) -> tuple[Label, tuple[int, int, np.ndarray]] | None:
     art = sp.art
     if rng.random() >= settings.generic_synth_plate_share:      # most shirts print the mark, not its box
         art = G.strip_plate(art) or art
@@ -205,6 +209,12 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
         chosen = K.mono_ink(art, sh.base, settings.generic_gallery_mono_max_solidity)
     chosen = chosen or K.choose_ink(art, sh.base, settings.generic_synth_print_visible,
                                     settings.generic_gallery_mono_max_solidity)
+    real_ink = R.ink_for(profile, sh.base, rng, settings.generic_synth_profile_base_dist,
+                         settings.generic_synth_profile_min_contrast, settings.generic_synth_profile_min_px)
+    if real_ink is not None and rng.random() < settings.generic_synth_profile_ink_share:
+        # the ink this kit's real prints show in this video, as seen (lit, blurred, compressed)
+        mark = P.recolour(art, real_ink, settings.generic_gallery_mono_max_solidity)
+        chosen = (mark, "profile") if mark is not None else chosen
     if chosen is None:
         return None
     wp = P.warp_print(sp, chosen[0], sh.m, out.shape[:2], rng, settings)
@@ -217,6 +227,25 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
     blur = (P.match_blur(reg, wp, draw, light, target) if target is not None
             else float(rng.uniform(*settings.generic_synth_print_blur_px)))
     new = P.blend(reg, wp, draw, light, blur)
+    strokes = (wp.extent * draw) > 0.5
+    got = R.print_contrast(new, strokes, sh.region[y0:y1, x0:x1])
+    if got is not None:
+        ys_, xs_ = np.nonzero(strokes)
+        short_ = float(min(ys_.max() - ys_.min() + 1, xs_.max() - xs_.min() + 1))
+        target = R.contrast_for(profile, sh.base, short_, rng, settings.generic_synth_profile_base_dist,
+                                settings.generic_synth_profile_min_px)
+        if target is not None and got[0] > target:
+            # no stronger than this video's real prints of about this size on such a shirt
+            new = P.blend(reg, P.faded(wp, target / got[0]), draw, light, blur)
+            got = R.print_contrast(new, strokes, sh.region[y0:y1, x0:x1]) or got
+        elif target is not None and chosen[1] == "profile" and got[0] < target:
+            # nor weaker: the real ink was measured as seen (already blurred and
+            # compressed once) and is blurred again here, so push it away from the
+            # shirt colour until the print reads as strongly as the real ones
+            k = min(settings.generic_synth_profile_max_reink, target / max(got[0], 1e-3))
+            ink = np.clip(np.asarray(sh.base) + (np.asarray(real_ink) - np.asarray(sh.base)) * k, 0, 255)
+            new = P.blend(reg, P.reinked(wp, tuple(ink)), draw, light, blur)
+            got = R.print_contrast(new, strokes, sh.region[y0:y1, x0:x1]) or got
     out[y0:y1, x0:x1] = new
     drawn = wp.extent * draw
     seen = wp.extent * everyone[y0:y1, x0:x1]
@@ -241,14 +270,16 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
         keep_pos[y0:y1, x0:x1] |= cv2.dilate(foot.astype(np.uint8), k).astype(bool)
     else:
         weak[y0:y1, x0:x1] |= foot
-    return Label(box, "logo" if good else "weak", sp.brand, sp.slot, visible, ink)
+    return Label(box, "logo" if good else "weak", sp.brand, sp.slot, visible, ink,
+                 round(got[0], 2) if got else 0.0), (x0, y0, strokes)
 
 
 def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray], pack: ClubPack,
                  slots: dict[str, Slot], kit: str, logos: dict[str, list[Image.Image]],
-                 rng: np.random.Generator, settings) -> Rendered:
+                 rng: np.random.Generator, settings, profile: R.Profile | None = None) -> Rendered:
     """All usable players of one RGB frame: real prints erased, the club's
-    printed; `extra`: masks of persons seen but not usable (ignore)."""
+    printed; `extra`: masks of persons seen but not usable (ignore);
+    `profile`: the video's render profile (ink colours, contrast)."""
     out = frame.copy()
     shape = frame.shape[:2]
     everyone = np.zeros(shape, bool)
@@ -265,6 +296,7 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
     for msk in extra:
         ign |= msk
     labels: list[Label] = []
+    strokes: list[tuple[int, int, np.ndarray]] = []
     for p, sh in shirts:
         if sh is None:
             ign |= p.mask
@@ -287,10 +319,11 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
                 out[y0:y1, x0:x1] = P.blend(reg, wp, draw, light, b)
         if rng.random() >= settings.generic_synth_blank_share:
             for sp in P.layout(pack, slots, kit, sh.torso.facing, logos, rng, settings):
-                if (lab := _print(out, sh, sp, everyone, frame_sharp, keep_pos, weak, rng, settings)):
-                    labels.append(lab)
+                if (got := _print(out, sh, sp, everyone, frame_sharp, keep_pos, weak, rng, settings, profile)):
+                    labels.append(got[0])
+                    strokes.append(got[1])
         # erase marks where nothing is drawn: an erase must not signal a logo
         for _ in range(int(rng.poisson(settings.generic_synth_fake_erase_rate))):
             E.fake_erase(out, sh.fabric, 0.2 * sh.torso.shoulder_px, rng, keep_pos | weak)
     ignore = (ign & ~keep_shirt & ~keep_pos) | ((weak | erased) & ~keep_pos)
-    return Rendered(out, labels, ignore)
+    return Rendered(out, labels, ignore, strokes)
