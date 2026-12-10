@@ -80,15 +80,33 @@ def layout(pack: ClubPack, slots: dict[str, Slot], kit: str, facing: str,
     return out
 
 
-def recolour(art: Image.Image, ink: tuple[int, int, int], max_solidity: float) -> Image.Image | None:
+def recolour(art: Image.Image, ink: tuple[int, int, int], max_solidity: float,
+             keep_accent: bool = True, accent_dist: float = 60.0) -> Image.Image | None:
     """The artwork's mark (gallery.mono_variants: plate and badge fill left
-    out) in one `ink`, or None when the mark is not separable or is a blob."""
+    out) in `ink`, or None when the mark is not separable or is a blob.
+
+    With `keep_accent`, only the mark's main colour (the largest colour group)
+    takes `ink`; parts in a clearly different colour (more than `accent_dist`
+    on some channel: acs's red triangle, Fairway's magenta roof) keep it, as
+    kits print a two-ink mark in two inks (review 09: a whole-mark recolour
+    turned them grey)."""
     from app.generic import gallery as G
 
     variants = G.mono_variants(art, max_solidity=max_solidity)
     if not variants:
         return None
     a = np.asarray(variants[0]).copy()
+    if keep_accent:
+        orig = np.asarray(art.convert("RGBA"), np.float32)[..., :3]
+        mark = a[..., 3] > 128
+        q = (orig[mark] // 48).astype(np.int32)
+        keys, counts = np.unique(q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2], return_counts=True)
+        main = orig[mark][(q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2]) == keys[counts.argmax()]].mean(axis=0)
+        accent = mark & (np.abs(orig - main).max(axis=2) > accent_dist)
+        if accent.sum() < 0.5 * mark.sum():
+            a[..., :3] = ink
+            a[accent, :3] = orig[accent].astype(np.uint8)
+            return Image.fromarray(a, "RGBA")
     a[..., :3] = ink
     return Image.fromarray(a, "RGBA")
 
@@ -258,16 +276,33 @@ def blend(region: np.ndarray, wp: Warped, draw: np.ndarray, light: np.ndarray, b
     return out
 
 
+def piece_sharpness(img: np.ndarray, where: np.ndarray, min_px: int = 12) -> float | None:
+    """Median `erase.sharpness` over the separate pieces (8-connected, at
+    least `min_px`) of `where`: per letter or digit, as real prints are
+    measured in `frame_render.analyse`."""
+    import cv2
+
+    from app.generic.synth.erase import sharpness
+
+    n, lab = cv2.connectedComponents(where.astype(np.uint8), connectivity=8)
+    pieces = [lab == i for i in range(1, n) if (lab == i).sum() >= min_px] or [where]
+    vals = [v for pc in pieces if (v := sharpness(img, pc)) is not None]
+    return float(np.median(vals)) if vals else None
+
+
 def match_blur(region: np.ndarray, wp: Warped, draw: np.ndarray, light: np.ndarray,
                target: float) -> float:
     """The blur (from BLUR_STEPS) whose drawn print is closest in sharpness to
-    `target` (erase.sharpness of a real print of the same player)."""
-    from app.generic.synth.erase import sharpness
+    `target` (erase.sharpness of a real print of the same player).
 
+    Measured as the target is: the median over the print's separate stroke
+    pieces (letters, digits), not over the whole mark. |Laplacian|/std of a
+    whole logo box and of one letter differ at the same blur (review 09:
+    about half the true blur picked against a same-brand reference)."""
     where = (wp.extent * draw) > 0.3
     best, err = 0.0, np.inf
     for b in BLUR_STEPS:
-        s = sharpness(blend(region, wp, draw, light, b), where)
+        s = piece_sharpness(blend(region, wp, draw, light, b), where)
         if s is not None and abs(np.log(max(s, 1e-3) / target)) < err:
             best, err = b, abs(np.log(max(s, 1e-3) / target))
     return best
@@ -278,9 +313,11 @@ def number_print(colour: tuple[int, int, int], rng: np.random.Generator, m: np.n
     """A back number (unlabelled: numbers are not sponsor logos), mapped onto the torso."""
     text = str(int(rng.integers(1, 31)))
     font = ImageFont.load_default(size=96)
-    l, t, r, b = font.getbbox(text)
+    bold = 7                                  # shirt numbers are block figures, not hairline type (review 09)
+    l, t, r, b = font.getbbox(text, stroke_width=bold)
     canvas = Image.new("RGBA", (r - l + 8, b - t + 8), (0, 0, 0, 0))
-    ImageDraw.Draw(canvas).text((4 - l, 4 - t), text, font=font, fill=(*colour, 255))
+    ImageDraw.Draw(canvas).text((4 - l, 4 - t), text, font=font, fill=(*colour, 255),
+                                stroke_width=bold, stroke_fill=(*colour, 255))
     hv = NUMBER_V[1] - NUMBER_V[0]
     wu = hv * canvas.width / canvas.height * 0.9
     uv = np.array([[0.5 - wu / 2, NUMBER_V[0]], [0.5 + wu / 2, NUMBER_V[0]],

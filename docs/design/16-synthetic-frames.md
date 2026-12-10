@@ -34,7 +34,7 @@ Một detector học bất cứ dấu hiệu nào tách được positive khỏi
    - không thấy đủ vai và hông, hoặc vai < 14 px;
    - **ngoài sân**: vùng đất quanh chân (1/3 dưới của box, mở rộng nửa bề ngang mỗi bên, trừ pixel người) có < 25 % là cỏ. Đo trên dải ngay dưới chân thì sai, vì chỗ đó hay bị cầu thủ khác hoặc đồ hoạ che;
    - **da trần**: màu thân gần (CIELAB < 12) với màu da của **chính người đó** (mặt hoặc cẳng tay). Áo hổ phách, vàng, kem nằm trong dải "màu da" chung, nên chỉ khi không thấy da của người đó mới dùng dải chung;
-   - vải chiếm < 45 % thân, hoặc "bản in" chiếm > 30 % thân (hoạ tiết dày mà phép tách sọc không chắc).
+   - vải chiếm < 45 % thân, hoặc "bản in" chiếm > 40 % thân (hoạ tiết dày mà phép tách sọc không chắc).
 3. **Tìm bản in thật** (`erase.print_components`).
    - Vải = pixel cùng hướng màu với màu chủ đạo và đúng độ sáng mà bản đồ ánh sáng dự đoán (±20 %). Ánh sáng và vải ước lượng xen kẽ hai vòng: mực xám trên áo trắng kéo ánh sáng xuống ở chỗ in và sẽ lọt thành "vải bị bóng".
    - Pixel không phải vải là **sọc** nếu mảng chạy từ mép tới mép phần áo nhìn thấy (cả hai đầu chạm biên áo, tay hoặc người che) và dài ≥ 0,25 thân. Sọc, hoop, chevron, viền giữ nguyên. Còn lại là bản in, dù chữ rộng và dính nhau.
@@ -49,6 +49,10 @@ Một detector học bất cứ dấu hiệu nào tách được positive khỏi
    - Độ mờ được chọn để **độ nét bằng bản in thật gần nhất trên chính người đó** (đo từng nét), nếu không có thì lấy trung vị của frame, cuối cùng mới dùng khoảng 1–2 px.
      - Độ nét đo sau lọc median 3×3. Hạt làm |Laplacian| tăng, mà bản in giả được đo trên vùng đã xoá và thêm hạt, hạt hơn chỗ bản in thật. Không có median thì blur bị chọn quá tay: thật 1,1, chọn tới 1,5–4,5. Có median: chọn đúng ở hạt 2, lệch ≤ 1 bước ở hạt 4 (review 08, `blur_grain.py`) [ĐO-DA].
    - Mép chỗ bị che (tay, người khác, pixel da) được làm mờ cùng bản in, không cắt cứng. Da chỉ bị trừ khỏi áo theo mảng rộng ≥ 0,02 vai: trên áo kem, vàng, cam, pixel lẻ gần màu da từng làm thủng bản in.
+   - **"Da" phải đi vào từ ngoài áo.** Chỉ mảng màu da chạm mép thân hoặc tay mới bị coi là bàn tay hay cẳng tay. Màu da mẫu lấy ở mặt chỉ khi nhìn từ trước; nhìn từ sau thì lấy ở cẳng tay. Từ sau, keypoint "mũi" rơi vào tóc tối, khiến số áo xanh than bị coi là da: 56 % pixel tối trên lưng không được xử lý, chỉ 24 % được xoá (review 09).
+   - Độ nét của bản in giả đo **theo từng mảnh nét** (`piece_sharpness`), giống cách đo bản in thật (từng chữ, từng số). Đo trên cả logo thì |Laplacian|/std khác đo trên một chữ ở cùng độ blur, và blur chọn ra chỉ khoảng nửa giá trị đúng (review 09).
+   - Đổi màu chỉ áp cho màu chính của logo. Phần màu nhấn khác hẳn (tam giác đỏ của acs, mái magenta của Fairway) giữ màu của file: đổi cả logo sang xám thì mất chúng (review 09).
+   - Số áo vẽ lại có nét đậm kiểu chữ khối, không còn nét mảnh của font mặc định.
    - Màu của bản in qua một lần 4:2:0 (`printing.chroma_420`): footage thật đã qua encoder của đài, nên mép màu mềm hơn mép sáng. Bản in vẽ trên RGB đầy đủ thì giữ mép màu sắc (review 08: tỉ số dốc mép màu/sáng 0,72–0,82 so với 0,57–0,67).
    - Chỉ vẽ lên pixel của chính người đó, không đè lên tay hay bàn tay (pixel gần màu da của người đó hơn màu áo). Ai đứng trước thì mask đã thuộc về người đó, nên che khuất có sẵn.
 7. **Chuỗi broadcast cho cả frame** (`degrade`). Logo và nền chịu cùng một chuỗi: CRF lấy từ hồ sơ của video, giữ độ phân giải gốc (bước 8). Không có hồ sơ (`--no-profile`) thì resample 0,6–1× rồi H.264 4:2:0 với CRF 23–33.
@@ -59,6 +63,8 @@ Một detector học bất cứ dấu hiệu nào tách được positive khỏi
      - Lý do: không có nhãn thì không phân biệt được mảng có màu trên áo là mực nhà tài trợ hay mảnh viền kit bị tay hoặc mép cắt, nếp gấp, chỗ sáng của áo vàng. Review 08 đo được: trên áo trắng, 44 % "mực" là đỏ của viền; trên áo vàng, 83 % là sắc của chính vải.
      - Lọc theo hình dạng (`shape_of`: độ thưa, độ đậm nét) đã thử và không tách được. Chữ thật sau khi đóng và lấp lỗ cũng gần như đặc (fill trung vị 0,88 so với 0,96 của chevron); chevron chéo thì có nét mảnh so với khung bao [ĐO-DA, `inkpool2.py`].
      - Mực có màu lấy từ chính file logo. Từ hồ sơ chỉ lấy độ sáng của mực sau khi bị video làm nhoè.
+     - Trên áo sáng (L\* ≥ 70), mực tham chiếu phải tối hơn áo; trên áo tối (L\* ≤ 30), phải sáng hơn. Ngược lại là chỗ sáng hoặc bóng của vải: review 09 thấy 11 % mực tham chiếu trên áo sáng lại sáng hơn áo, tạo ra TOPNOTCH trắng trên trắng.
+     - Mục tiêu tương phản dùng cùng các điều kiện đó, kể cả sàn 15 Lab. Không có sàn thì 27–37 % mục tiêu dưới 15, làm bản in bị nhạt đi rồi bị hạ thành ignore (review 09).
    - **Khi in:** 80 % lượt in dùng một màu mực thật lấy từ áo cùng màu nền (Lab < 20). Rồi tương phản của bản in (đo bằng cùng `print_contrast`) được kéo về một giá trị lấy mẫu từ bản in thật cỡ ×0,5–2 trên áo đó: mạnh hơn thì làm nhạt mực, yếu hơn thì đẩy mực xa màu vải.
      - Mục tiêu ưu tiên bản in thật có độ đậm nét gần với bản vẽ (×0,6–1,6): chữ nét mảnh vốn nhạt hơn chữ nét đậm cùng cỡ (thật: top_notch 22, klg 36 Lab).
      - Chỉ đẩy **độ sáng** (giữ a\*, b\*), tối đa ×1,5, tức là khoảng phần mà lần blur thứ hai lấy đi. Bản trước đẩy cả RGB tới ×6, biến xanh than thành đen và đỏ viền thành một màu đỏ không kit nào có (review 08).
@@ -162,7 +168,7 @@ Sau mỗi lần chạy, agent `synth-visual-reviewer` (`.claude/agents/`) đọc
 ## 6. Phạm vi: chưa kiểm
 
 - **Chưa train, chưa có tập đánh giá có nhãn.** Bộ nhãn cũ (584 ảnh, 1.903 box, chỉ logo Bradford áo nhà) nằm trên máy Windows. Chạy các nhóm so sánh của review 05 (chỉ thật, dán phẳng, giả đầy đủ, giả rồi fine-tune), chốt trước khi chạy.
-- **Mọi ngưỡng ở §2–§3 là [SL]**, chỉnh trên 5 clip chẩn đoán. Riêng ngưỡng "bản in > 30 % thân" mới xem phân bố (p90 0,25, loại 4/50 thân); các ngưỡng khác chưa có phân tích độ nhạy.
+- **Mọi ngưỡng ở §2–§3 là [SL]**, chỉnh trên 5 clip chẩn đoán. Riêng ngưỡng "bản in > 40 % thân" đã xem phân bố. Lúc đầu đặt 0,3 (p90 0,25, loại 4/50 thân), khi số áo còn bị bỏ sót. Từ khi số áo được nhận là bản in, 14 % lưng vượt 0,3 và 5 % vượt 0,4; mặt trước tối đa 0,27 [ĐO-DA, 48 thân, `print_share.py`]. Các ngưỡng khác chưa có phân tích độ nhạy.
 - **Màu mực tham chiếu lẫn màu viền áo.** Ở H, các mảng chevron đỏ và hổ phách bị tay hoặc mép cắt nên không chạy từ mép tới mép áo, và bị coi là bản in. Vì vậy một phần logo được vẽ bằng màu viền áo. Chưa có cách không cần nhãn để tách chúng khỏi mực của nhà tài trợ.
 - **Độ đậm nét** đã sửa phần lấy mẫu điểm (§2 bước 6). Chưa chỉnh theo độ đậm của bản in thật trong video. `stroke_stats` trên crop nhỏ hơn 16 px không tin được.
 - **CRF chỉ là cận dưới** (chạm sàn lưới). Video nén mạnh hơn (stream mạng, bản ghi màn hình) chưa được thử.

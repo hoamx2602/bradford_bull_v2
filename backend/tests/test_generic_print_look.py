@@ -37,8 +37,6 @@ def test_blur_matched_on_grainy_fabric_is_the_blur_of_the_real_print():
     # the real print's sharpness is measured where it stands; the drawn one on an
     # erased, re-grained patch. Grain raises |Laplacian|, so without care the
     # match reads "too sharp" and blurs more (review 08: 1.5-4.5 for a true 1.1)
-    from app.generic.synth.erase import sharpness
-
     rng = np.random.default_rng(0)
     steps = list(P.BLUR_STEPS)
     for short_px in (20, 28):
@@ -46,7 +44,7 @@ def test_blur_matched_on_grainy_fabric_is_the_blur_of_the_real_print():
         x0, y0, x1, y1 = wp.box
         one = np.ones((y1 - y0, x1 - x0), np.float32)
         clean = np.broadcast_to(BASE, (*one.shape, 3)).astype(np.uint8).copy()
-        target = sharpness(P.blend(clean, wp, one.astype(bool), one, 1.1, chroma=False), wp.extent > 0.3)
+        target = P.piece_sharpness(P.blend(clean, wp, one.astype(bool), one, 1.1, chroma=False), wp.extent > 0.3)
         picks = [P.match_blur(np.clip(BASE + _grain(one.shape, 2.0, rng)[..., None], 0, 255).astype(np.uint8),
                               wp, one.astype(bool), one, target) for _ in range(5)]
         assert abs(steps.index(float(np.median(picks))) - steps.index(1.1)) == 0, (short_px, picks)
@@ -109,7 +107,8 @@ def test_single_skin_coloured_pixels_do_not_punch_holes_but_a_hand_still_covers(
     p.kpts[0] = (200, 70, 1)
     p.mask[60:80, 185:215] = True
     f[60:80, 185:215] = (190, 140, 110)                         # his face
-    f[230:250, 150:185] = (190, 140, 110)                       # his hand on his belly
+    f[230:250, 150:185] = (190, 140, 110)                       # his hand on his belly ...
+    f[236:244, 110:150] = (190, 140, 110)                       # ... and the forearm it comes in on
     torso = F.analyse(f, p, p.mask, _settings()).region          # the shirt without any specks
     rng = np.random.default_rng(1)
     specks = np.zeros(f.shape[:2], bool)
@@ -118,6 +117,35 @@ def test_single_skin_coloured_pixels_do_not_punch_holes_but_a_hand_still_covers(
     f[specks] = (190, 140, 110)
     sh = F.analyse(f, p, p.mask, _settings())
     assert sh is not None
-    assert not sh.region[specks].any()                          # the analysis still leaves them out
     assert sh.canvas[specks].mean() > 0.95                      # but prints are drawn across them
     assert not sh.canvas[233:247, 153:182].any()                # the hand still covers
+
+
+def test_a_dark_back_number_is_not_mistaken_for_skin():
+    # seen from behind the "nose" keypoint lands on dark hair; a navy number then
+    # sat near the skin sample and was cut from the shirt, never erased (review 09)
+    f, p = _frame_and_person(front=False)
+    p.kpts[0] = (200, 70, 0.9)
+    p.mask[60:80, 185:215] = True
+    f[60:80, 185:215] = (35, 30, 40)                            # the back of his head: hair
+    f[170:260, 170:230] = (40, 40, 70)                          # his old number, navy
+    sh = F.analyse(f, p, p.mask, _settings())
+    assert sh is not None
+    number = np.zeros(f.shape[:2], bool)
+    number[175:255, 175:225] = True
+    assert sh.region[number].mean() > 0.95                      # analysed as part of the shirt ...
+    assert any((pm & number).sum() > 0.5 * number.sum() for pm in sh.prints)   # ... and found as a print
+
+
+def test_recolouring_keeps_an_accent_in_its_own_colour():
+    from PIL import Image
+
+    art = Image.new("RGBA", (120, 40), (0, 0, 0, 0))
+    a = np.asarray(art).copy()
+    a[5:35, 5:70] = (20, 20, 20, 255)                           # the word, black
+    a[5:35, 85:110] = (220, 30, 30, 255)                        # the red triangle
+    for x in range(8, 68, 8):
+        a[10:30, x:x + 3] = 0                                   # lettering, not a blob
+    out = np.asarray(P.recolour(Image.fromarray(a, "RGBA"), (60, 66, 92), 0.7))
+    assert tuple(out[20, 6, :3]) == (60, 66, 92)                 # main colour takes the ink
+    assert tuple(out[20, 95, :3]) == (220, 30, 30)               # the accent keeps its own

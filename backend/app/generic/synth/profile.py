@@ -115,6 +115,15 @@ def shape_of(strokes: np.ndarray, group: np.ndarray) -> tuple[float, float]:
     return fill, float(2 * np.median(dt[sk]) / min(y1 - y0, x1 - x0))
 
 
+def plausible(q: PrintStat, light_l: float, dark_l: float) -> bool:
+    """Not a highlight or a shadow of the fabric: on a light shirt (base L* >=
+    `light_l`) a print is darker than the shirt, on a dark one (<= `dark_l`)
+    lighter (review 09: 11 % of the reference inks on light kits were lighter
+    than the shirt, and drew a white-on-white mark)."""
+    li, lb = _lab(np.array([q.ink, q.base]))[:, 0]
+    return not ((lb >= light_l and li > lb) or (lb <= dark_l and li < lb))
+
+
 def neutral(q: PrintStat, max_chroma: float) -> bool:
     """A real print whose ink, as seen, has CIELAB chroma <= `max_chroma`
     (navy, charcoal, white). Coloured patches on a shirt cannot be told apart
@@ -178,7 +187,7 @@ def _near_base(p: Profile, base: tuple[int, int, int], max_dist: float) -> list[
 
 def ink_for(p: Profile | None, base: tuple[int, int, int], rng: np.random.Generator,
             max_dist: float, min_contrast: float, min_px: float,
-            max_chroma: float = 255.0) -> tuple[int, int, int] | None:
+            max_chroma: float = 255.0, light_l: float = 101.0, dark_l: float = -1.0) -> tuple[int, int, int] | None:
     """An ink colour this video's real prints show on shirts of `base` colour
     (sampled, so a kit's two or three inks keep their shares), or None. Only
     prints at least `min_px` across (smaller "prints" are mostly folds,
@@ -186,21 +195,27 @@ def ink_for(p: Profile | None, base: tuple[int, int, int], rng: np.random.Genera
     if p is None:
         return None
     cands = [q.ink for q in _near_base(p, base, max_dist)
-             if q.contrast >= min_contrast and q.short_px >= min_px and neutral(q, max_chroma)]
+             if q.contrast >= min_contrast and q.short_px >= min_px and neutral(q, max_chroma)
+             and plausible(q, light_l, dark_l)]
     return cands[int(rng.integers(len(cands)))] if cands else None
 
 
 def contrast_for(p: Profile | None, base: tuple[int, int, int], short_px: float,
                  rng: np.random.Generator, max_dist: float, min_px: float,
-                 max_chroma: float = 255.0, weight: float | None = None) -> float | None:
+                 max_chroma: float = 255.0, weight: float | None = None, min_contrast: float = 0.0,
+                 light_l: float = 101.0, dark_l: float = -1.0) -> float | None:
     """A contrast this video's real prints of about this size (x0.5-2, and at
     least `min_px` across, as in `ink_for`) show on shirts of `base` colour,
-    or None. With `weight` (the drawn mark's stroke weight), prints of about
+    or None; only prints `ink_for` would take as references, including its
+    contrast floor (review 09: without it 27-37 % of the targets were under
+    15 Lab, and those prints were faded and then dropped). With `weight`
+    (the drawn mark's stroke weight), prints of about
     that weight (x0.6-1.6) are preferred: thin lettering reads fainter than
     bold lettering of the same size (review 08: real top_notch 22 Lab, klg 36)."""
     if p is None:
         return None
-    near = [q for q in _near_base(p, base, max_dist) if q.short_px >= min_px and neutral(q, max_chroma)]
+    near = [q for q in _near_base(p, base, max_dist) if q.short_px >= min_px and q.contrast >= min_contrast
+            and neutral(q, max_chroma) and plausible(q, light_l, dark_l)]
     ref = max(short_px, min_px)
     sized = [q for q in near if 0.5 * ref <= q.short_px <= 2 * ref] or near
     if weight is not None:

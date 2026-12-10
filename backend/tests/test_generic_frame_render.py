@@ -146,7 +146,8 @@ def test_pinstripes_and_a_hand_on_the_chest_are_not_erased():
     p.kpts[0] = (200, 70, 1)
     p.mask[60:80, 185:215] = True
     f[60:80, 185:215] = (190, 140, 110)                         # his face
-    f[200:215, 150:185] = (190, 140, 110)                       # his hand on his chest
+    f[200:215, 150:185] = (190, 140, 110)                       # his hand on his chest ...
+    f[203:211, 110:150] = (190, 140, 110)                       # ... and the forearm it comes in on
     r = _render([p], f, generic_synth_blank_share=1.0)
     stripes = (f[..., 2] > 120) & (f[..., 0] < 80)
     kept = (r.frame[..., 2] > 120) & (r.frame[..., 0] < 80)

@@ -503,7 +503,9 @@ class Settings(BaseSettings):
     generic_synth_print_gap: float = Field(default=0.06, gt=0)
     # A torso whose "prints" cover more than this share is a busy design the
     # stripe test could not separate: not used (ignore region), not erased.
-    generic_synth_max_print_share: float = Field(default=0.3, gt=0, le=1)
+    # A back with its number and sponsors reaches 0.3 (review 09: 14 % of backs
+    # > 0.3, 5 % > 0.4; fronts at most 0.27), so the line is 0.4.
+    generic_synth_max_print_share: float = Field(default=0.4, gt=0, le=1)
     generic_synth_erase_grow: float = Field(default=0.015, ge=0)
     # ... and by at least this many px: a print's soft edge (camera blur, about
     # two sigma of it) passes as shaded fabric and would stay as a ghost.
@@ -568,6 +570,10 @@ class Settings(BaseSettings):
     # is near-neutral (CIELAB chroma): coloured patches may be kit trim or
     # fabric shades (review 08). Coloured inks come from the logo artwork.
     generic_synth_profile_max_ink_chroma: float = Field(default=20.0, ge=0)
+    # On shirts at least this light (L*) a reference ink must be darker than the
+    # shirt, on shirts at most this dark lighter: else it is a highlight / shadow.
+    generic_synth_profile_light_base_l: float = Field(default=70.0, ge=0, le=100)
+    generic_synth_profile_dark_base_l: float = Field(default=30.0, ge=0, le=100)
     # Per-match normalisation of brand scores (z-score per brand over the crops
     # of one match) against "hub" brands; matches with fewer crops are left raw.
     # 0 = off. Off by default: E0 2026-12-09 gave +7 pts on SigLIP v1 and -3 pts
