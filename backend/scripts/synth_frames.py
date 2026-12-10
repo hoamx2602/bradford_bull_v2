@@ -182,7 +182,7 @@ def main() -> int:
                              "bbox": [x0, y0, x1 - x0, y1 - y0], "area": (x1 - x0) * (y1 - y0),
                              "iscrowd": 0, "brand": lb.brand, "slot": lb.slot,
                              "visible": round(lb.visible, 3), "ink": round(lb.ink, 1),
-                             "contrast": lb.contrast})
+                             "contrast": lb.contrast, "blur": round(lb.blur, 2), "inkSource": lb.ink_source})
                 short = min(x1 - x0, y1 - y0)
                 sizes.append(short)
                 sizes_in.append(short * s.generic_synth_model_input_px / max(w, h))

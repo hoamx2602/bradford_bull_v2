@@ -48,6 +48,8 @@ class Label:
     visible: float = 1.0                     # share of the print not hidden
     ink: float = 0.0                         # mean RGB change the print made
     contrast: float = 0.0                    # profile.print_contrast after drawing (CIELAB)
+    blur: float = 0.0                        # Gaussian blur given to the print (px)
+    ink_source: str = ""                     # "profile" (a real ink of the video) or the artwork's
 
 
 @dataclass
@@ -70,7 +72,7 @@ class Shirt:
     base: tuple[int, int, int]
     light: np.ndarray
     prints: list[np.ndarray]                 # masks of the real prints found
-    sharp: list[tuple[tuple[float, float], float]]   # (uv centre, sharpness) of real prints
+    sharp: list[tuple[tuple[float, float], float, float]]   # per real stroke piece: (uv centre, sharpness, stroke px)
     paint: np.ndarray | None = None          # where a print may be drawn (region without skin patches)
 
     @property
@@ -100,10 +102,19 @@ def on_pitch(frame: np.ndarray, p: Person, everyone: np.ndarray, min_green: floa
     return float(green[ground].mean()) >= min_green
 
 
-def skin_colour(frame: np.ndarray, p: Person, t: Torso, kp_conf: float = 0.3) -> tuple[int, int, int] | None:
+def skin_colour(frame: np.ndarray, p: Person, t: Torso, kp_conf: float = 0.3,
+                min_a: float = 6.0) -> tuple[int, int, int] | None:
     """The wearer's own skin colour: his face (around the nose keypoint) or,
     seen from behind, his forearms (elbow to wrist; rugby and football shirts
-    are short-sleeved), inside his mask; None when neither is seen."""
+    are short-sleeved), inside his mask; None when neither is seen.
+
+    A sample with CIELAB a* < `min_a` is not skin (a long sleeve, a glove,
+    hair, a shadowed shirt: grey, olive or green), whatever its lightness, and
+    the next spot is tried. Skin of every tone is reddish, a* >= 7 in the clips
+    even under a lavender cast, against <= 5 for those (review 10: a dark
+    "skin" sample, L* 14-18, kept a navy back number out of the shirt)."""
+    import cv2
+
     from app.generic.synth.erase import dominant_colour
 
     H, W = frame.shape[:2]
@@ -121,7 +132,9 @@ def skin_colour(frame: np.ndarray, p: Person, t: Torso, kp_conf: float = 0.3) ->
         box[max(0, int(y) - r):int(y) + r + 1, max(0, int(x) - r):int(x) + r + 1] = True
         skin = box & p.mask
         if skin.sum() >= 12:
-            return dominant_colour(frame, skin)
+            c = dominant_colour(frame, skin)
+            if float(cv2.cvtColor(np.uint8([[c]]), cv2.COLOR_RGB2LAB)[0, 0, 1]) - 128 >= min_a:
+                return c
     return None
 
 
@@ -149,7 +162,7 @@ def analyse(frame: np.ndarray, p: Person, everyone: np.ndarray, settings) -> Shi
         return None
     base = E.dominant_colour(frame, region)
     rough = E.fabric_mask(frame, region, base)
-    skin = skin_colour(frame, p, t)
+    skin = skin_colour(frame, p, t, min_a=settings.generic_synth_skin_min_a)
     if E.bare_torso(base, skin, settings.generic_synth_skin_dist) or rough.sum() < settings.generic_synth_min_fabric_share * region.sum():
         return None
     # light from fabric, fabric from light, twice: grey ink on a white shirt first
@@ -161,20 +174,23 @@ def analyse(frame: np.ndarray, p: Person, everyone: np.ndarray, settings) -> Shi
         fabric = E.fabric_mask(frame, region, base, light)
     paint = None
     if skin is not None:                       # a hand or forearm in front of the shirt is not a print
-        ys, xs = np.nonzero(region)
-        y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
         import cv2
 
-        sk = E.skin_pixels(frame[y0:y1, x0:x1], skin, base, 2 * settings.generic_synth_skin_dist)
-        # a hand or forearm reaches in from outside the shirt: only skin-coloured
-        # pieces touching the torso's edge or an arm count (review 09: a navy number
-        # inside the back, near a dark skin sample, was cut out and never erased)
-        n_, lab_ = cv2.connectedComponents(sk.astype(np.uint8), connectivity=8)
-        if n_ > 1:
-            edge = cv2.dilate((~region[y0:y1, x0:x1] | arms[y0:y1, x0:x1]).astype(np.uint8),
-                              np.ones((3, 3), np.uint8)).astype(bool)
-            reach = np.unique(lab_[edge & sk])
-            sk = np.isin(lab_, reach[reach > 0])
+        # a hand or forearm reaches in from outside the shirt: a skin-coloured piece
+        # counts only when it carries on into skin outside the torso, on the
+        # player (review 09: a navy number near a dark skin sample was cut out
+        # and never erased; review 10: touching the arm band was not enough, the
+        # mid-tone rim of a number touched it too)
+        H_, W_ = shape
+        bx0, by0, bx1, by1 = (int(v) for v in p.box)
+        y0, y1, x0, x1 = max(0, by0), min(H_, by1 + 1), max(0, bx0), min(W_, bx1 + 1)
+        inside = region[y0:y1, x0:x1]
+        sk_all = E.skin_pixels(frame[y0:y1, x0:x1], skin, base, 2 * settings.generic_synth_skin_dist)
+        sk_all &= p.mask[y0:y1, x0:x1]
+        n_, lab_ = cv2.connectedComponents(sk_all.astype(np.uint8), connectivity=8)
+        outside_px = np.bincount(lab_[sk_all & ~inside], minlength=n_)
+        hand = np.flatnonzero(outside_px >= (settings.generic_synth_hand_min * t.shoulder_px) ** 2)
+        sk = np.isin(lab_, hand[hand > 0]) & inside
         # prints are drawn around single skin-coloured pixels, cut only by whole
         # patches of skin: on cream, amber or orange kits single fabric pixels fall
         # near skin colour, and cutting them out punched pin holes in the prints
@@ -198,10 +214,11 @@ def analyse(frame: np.ndarray, p: Person, everyone: np.ndarray, settings) -> Shi
     sharp = []
     for pm in prints:          # measured per stroke piece: a whole print may hold a number and a logo
         n, lab = cv2.connectedComponents((pm & ~fabric).astype(np.uint8), connectivity=8)
-        vals = [v for i in range(1, n) if (v := E.sharpness(frame, lab == i)) is not None]
-        if vals:
-            py, px, puv = _uv_of(m, pm)
-            sharp.append(((float(puv[:, 0].mean()), float(puv[:, 1].mean())), float(np.median(vals))))
+        for i in range(1, n):
+            piece = lab == i
+            if (v := E.sharpness(frame, piece)) is not None:
+                py, px, puv = _uv_of(m, piece)
+                sharp.append(((float(puv[:, 0].mean()), float(puv[:, 1].mean())), v, R.stroke_px(piece)))
     return Shirt(p, t, m, region, arms, fabric, base, light, prints, sharp, paint)
 
 
@@ -217,13 +234,17 @@ def unused_parts(sh: Shirt, margin: float) -> np.ndarray:
     return out
 
 
-def _target(sh: Shirt, uv: tuple[float, float], frame_sharp: float | None) -> float | None:
-    """Sharpness to match: the real print nearest the slot on this player,
-    else his median, else the frame's."""
+def _target(sh: Shirt, stroke: float, frame_sharp: float | None) -> float | None:
+    """Sharpness to match: the median over this player's real stroke pieces
+    whose stroke width is within x0.5-2 of the drawn mark's (`stroke` px), else
+    over all his pieces, else the frame's. Not the print nearest the slot: on
+    a back that is often the number, whose thick strokes read differently at
+    the same blur, and the drawn logo got 2-4.5 px of blur (review 10)."""
+    alike = [s for _, s, w in sh.sharp if 0.5 * stroke <= w <= 2 * stroke]
+    if alike:
+        return float(np.median(alike))
     if sh.sharp:
-        d = [np.hypot(c[0] - uv[0], c[1] - uv[1]) for c, _ in sh.sharp]
-        i = int(np.argmin(d))
-        return sh.sharp[i][1] if d[i] < 0.3 else float(np.median([s for _, s in sh.sharp]))
+        return float(np.median([s for _, s, _ in sh.sharp]))
     return frame_sharp
 
 
@@ -244,7 +265,8 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
                          settings.generic_synth_profile_min_contrast, settings.generic_synth_profile_min_px, **refs)
     if real_ink is not None and rng.random() < settings.generic_synth_profile_ink_share:
         # the ink this kit's real prints show in this video, as seen (lit, blurred, compressed)
-        mark = P.recolour(art, real_ink, settings.generic_gallery_mono_max_solidity)
+        mark = P.recolour(art, real_ink, settings.generic_gallery_mono_max_solidity,
+                          accent_chroma=settings.generic_synth_accent_max_chroma)
         chosen = (mark, "profile") if mark is not None else chosen
     if chosen is None:
         return None
@@ -254,10 +276,12 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
     x0, y0, x1, y1 = wp.box
     reg = out[y0:y1, x0:x1].copy()
     draw, light = sh.canvas[y0:y1, x0:x1], sh.light[y0:y1, x0:x1]
-    target = _target(sh, sp.uv, frame_sharp)
+    cs = settings.generic_synth_print_chroma_blur
+    mark = (wp.extent * draw) > 0.5
+    target = _target(sh, R.stroke_px(mark) if mark.any() else 1.0, frame_sharp)
     blur = (P.match_blur(reg, wp, draw, light, target) if target is not None
             else float(rng.uniform(*settings.generic_synth_print_blur_px)))
-    new = P.blend(reg, wp, draw, light, blur)
+    new = P.blend(reg, wp, draw, light, blur, cs)
     strokes = (wp.extent * draw) > 0.5
     got = R.print_contrast(new, strokes, sh.region[y0:y1, x0:x1])
     if got is not None:
@@ -268,7 +292,7 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
                                 min_contrast=settings.generic_synth_profile_min_contrast, **refs)
         if target is not None and got[0] > target:
             # no stronger than this video's real prints of about this size on such a shirt
-            new = P.blend(reg, P.faded(wp, target / got[0]), draw, light, blur)
+            new = P.blend(reg, P.faded(wp, target / got[0]), draw, light, blur, cs)
             got = R.print_contrast(new, strokes, sh.region[y0:y1, x0:x1]) or got
         elif target is not None and chosen[1] == "profile" and got[0] < target:
             # nor weaker: the real ink was measured as seen (already blurred and
@@ -277,7 +301,7 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
             # takes (review 08: an unbounded RGB push made navy black and trim red
             # a red no kit shows)
             k = min(settings.generic_synth_profile_max_reink, target / max(got[0], 1e-3))
-            new = P.blend(reg, P.reinked(wp, R.push_lightness(real_ink, sh.base, k)), draw, light, blur)
+            new = P.blend(reg, P.reinked(wp, R.push_lightness(real_ink, sh.base, k)), draw, light, blur, cs)
             got = R.print_contrast(new, strokes, sh.region[y0:y1, x0:x1]) or got
     out[y0:y1, x0:x1] = new
     drawn = wp.extent * draw
@@ -304,7 +328,7 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
     else:
         weak[y0:y1, x0:x1] |= foot
     return Label(box, "logo" if good else "weak", sp.brand, sp.slot, visible, ink,
-                 round(got[0], 2) if got else 0.0), (x0, y0, strokes)
+                 round(got[0], 2) if got else 0.0, blur, chosen[1]), (x0, y0, strokes)
 
 
 def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray], pack: ClubPack,
@@ -319,7 +343,7 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
     for msk in [p.mask for p in people] + list(extra):
         everyone |= msk
     shirts = [(p, analyse(frame, p, everyone, settings)) for p in people]
-    all_sharp = [s for _, sh in shirts if sh for _, s in sh.sharp]
+    all_sharp = [s for _, sh in shirts if sh for _, s, _ in sh.sharp]
     frame_sharp = float(np.median(all_sharp)) if all_sharp else None
     ign = np.zeros(shape, bool)
     keep_shirt = np.zeros(shape, bool)
@@ -346,13 +370,22 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
             ys_, xs_ = np.nonzero(pm)
             erased_boxes.append((int(xs_.min()), int(ys_.min()), int(xs_.max()) + 1, int(ys_.max()) + 1))
         if sh.torso.facing == "back" and rng.random() < settings.generic_synth_number_share:
-            ink = (20, 20, 20) if sum(sh.base) > 380 else (240, 240, 240)
+            # the ink of this kit's real prints as seen in the video (review 10: a
+            # fixed (20, 20, 20) gave numbers L* 11 vs 27 real), else black / white
+            ink = R.ink_for(profile, sh.base, rng, settings.generic_synth_profile_base_dist,
+                            settings.generic_synth_profile_min_contrast, settings.generic_synth_profile_min_px,
+                            max_chroma=settings.generic_synth_profile_max_ink_chroma,
+                            light_l=settings.generic_synth_profile_light_base_l,
+                            dark_l=settings.generic_synth_profile_dark_base_l)
+            ink = ink or ((20, 20, 20) if sum(sh.base) > 380 else (240, 240, 240))
             wp = P.number_print(ink, rng, sh.m, shape)
             if wp is not None:
                 x0, y0, x1, y1 = wp.box
                 reg, draw, light = out[y0:y1, x0:x1], sh.canvas[y0:y1, x0:x1], sh.light[y0:y1, x0:x1]
-                b = P.match_blur(reg, wp, draw, light, frame_sharp) if frame_sharp else 1.0
-                out[y0:y1, x0:x1] = P.blend(reg, wp, draw, light, b)
+                fig = (wp.extent * draw) > 0.5
+                tgt = _target(sh, R.stroke_px(fig), frame_sharp) if fig.any() else frame_sharp
+                b = P.match_blur(reg, wp, draw, light, tgt) if tgt else 1.0
+                out[y0:y1, x0:x1] = P.blend(reg, wp, draw, light, b, settings.generic_synth_print_chroma_blur)
         if rng.random() >= settings.generic_synth_blank_share:
             for sp in P.layout(pack, slots, kit, sh.torso.facing, logos, rng, settings):
                 if (got := _print(out, sh, sp, everyone, frame_sharp, keep_pos, weak, rng, settings, profile)):

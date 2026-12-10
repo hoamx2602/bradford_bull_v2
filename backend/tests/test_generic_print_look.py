@@ -81,6 +81,7 @@ def test_an_arm_in_front_cuts_the_print_with_the_prints_own_blur():
     out = P.blend(region, wp, draw, np.ones((40, 40), np.float32), 2.0, chroma=False)[20, :, 0].astype(int)
     assert out[14] < 60 and out[26] > 200                      # print left, arm right
     assert 60 < out[19] < 200 or 60 < out[20] < 200            # a soft step, not 0 -> 230 in one pixel
+    assert (out[20:] == 230).all()                             # ... that never spills onto the arm
 
 
 def test_positives_washed_out_by_the_chain_become_ignore():
@@ -137,7 +138,8 @@ def test_a_dark_back_number_is_not_mistaken_for_skin():
     assert any((pm & number).sum() > 0.5 * number.sum() for pm in sh.prints)   # ... and found as a print
 
 
-def test_recolouring_keeps_an_accent_in_its_own_colour():
+def test_recolouring_keeps_an_accent_as_its_own_muted_colour():
+    import cv2
     from PIL import Image
 
     art = Image.new("RGBA", (120, 40), (0, 0, 0, 0))
@@ -146,6 +148,52 @@ def test_recolouring_keeps_an_accent_in_its_own_colour():
     a[5:35, 85:110] = (220, 30, 30, 255)                        # the red triangle
     for x in range(8, 68, 8):
         a[10:30, x:x + 3] = 0                                   # lettering, not a blob
-    out = np.asarray(P.recolour(Image.fromarray(a, "RGBA"), (60, 66, 92), 0.7))
+    out = np.asarray(P.recolour(Image.fromarray(a, "RGBA"), (60, 66, 92), 0.7, accent_chroma=20.0))
     assert tuple(out[20, 6, :3]) == (60, 66, 92)                 # main colour takes the ink
-    assert tuple(out[20, 95, :3]) == (220, 30, 30)               # the accent keeps its own
+    lab = cv2.cvtColor(out[20:21, 95:96, :3].copy(), cv2.COLOR_RGB2LAB)[0, 0].astype(float)
+    a_, b_ = lab[1] - 128, lab[2] - 128
+    assert a_ > 5 and a_ > abs(b_)                               # the accent stays red, not grey ...
+    assert np.hypot(a_, b_) <= 22                                # ... but as muted as a real one (review 10)
+
+
+def test_extra_chroma_blur_softens_colour_edges_more_than_one_420_pass():
+    import cv2
+
+    region = np.full((40, 40, 3), 230, np.uint8)
+    art = np.zeros((40, 40, 4), np.float32)
+    art[:, 20:, :3] = (200, 30, 40)
+    art[:, 20:, 3] = 255
+    wp = P.Warped(P._stack(art, None), (0, 0, 40, 40))
+    ones = np.ones((40, 40), bool), np.ones((40, 40), np.float32)
+    once = cv2.cvtColor(P.blend(region, wp, *ones, 0.0, chroma=True), cv2.COLOR_RGB2YCrCb)
+    more = cv2.cvtColor(P.blend(region, wp, *ones, 0.0, chroma=1.5), cv2.COLOR_RGB2YCrCb)
+    assert np.abs(once[..., 0].astype(int) - more[..., 0]).max() <= 6                    # lightness kept (RGB clip)
+    assert _edge_slope(more[..., 1], 20) < 0.75 * _edge_slope(once[..., 1], 20)        # colour softer still
+
+
+def test_blur_target_comes_from_real_strokes_like_the_drawn_mark_not_the_nearest_print():
+    # a back: the number (thick strokes, reads sharp) sits right next to the slot,
+    # thin real lettering further away; the drawn mark is thin (review 10)
+    sh = F.Shirt.__new__(F.Shirt)
+    object.__setattr__(sh, "sharp", [((0.5, 0.2), 0.9, 14.0),     # number piece, beside the slot
+                                     ((0.5, 0.85), 0.35, 3.0),     # thin lettering, far
+                                     ((0.3, 0.85), 0.40, 2.5)])
+    assert F._target(sh, 3.0, None) == np.median([0.35, 0.40])
+    assert F._target(sh, 12.0, None) == 0.9                        # a block number matches the number
+    object.__setattr__(sh, "sharp", [])
+    assert F._target(sh, 3.0, 0.5) == 0.5                          # nothing on the player: the frame's
+
+
+def test_a_grey_or_olive_forearm_sample_is_not_taken_as_skin():
+    # a long sleeve or glove at the forearm: dark, grey-green (review 10: L* 14-18)
+    f, p = _frame_and_person(front=False)
+    p.kpts[7], p.kpts[9] = (125, 180, 1), (125, 230, 1)         # an arm down his side, inside his mask
+    t = F.torso(p)
+    for e, w in ((7, 9),):
+        x, y = ((p.kpts[e, :2] + p.kpts[w, :2]) / 2).astype(int)
+        f[y - 12:y + 13, x - 12:x + 13] = (33, 45, 36)
+    assert F.skin_colour(f, p, t) is None
+    for e, w in ((7, 9),):
+        x, y = ((p.kpts[e, :2] + p.kpts[w, :2]) / 2).astype(int)
+        f[y - 12:y + 13, x - 12:x + 13] = (109, 69, 75)          # dark skin in a pink-cast frame
+    assert F.skin_colour(f, p, t) is not None

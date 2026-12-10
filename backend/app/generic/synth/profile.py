@@ -95,11 +95,25 @@ def push_lightness(ink: tuple[int, int, int], base: tuple[int, int, int], k: flo
     return tuple(int(v) for v in rgb_from_lab(i[None])[0])  # type: ignore[return-value]
 
 
+def stroke_px(strokes: np.ndarray) -> float:
+    """Stroke width in px: twice the median distance to the background along
+    the stroke skeleton (1.0 for an empty or skeleton-free mask)."""
+    import cv2
+    from skimage.morphology import skeletonize
+
+    if not strokes.any():
+        return 1.0
+    sk = skeletonize(strokes)
+    if not sk.any():
+        return 1.0
+    dt = cv2.distanceTransform(np.pad(strokes, 1).astype(np.uint8), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    return float(2 * np.median(dt[sk]))
+
+
 def shape_of(strokes: np.ndarray, group: np.ndarray) -> tuple[float, float]:
     """(fill, weight) of a print: stroke pixels / its filled outline, and
     stroke width (twice the median distance to the background along the
     stroke skeleton) / the outline's short side."""
-    import cv2
     from skimage.morphology import skeletonize
 
     ys, xs = np.nonzero(group)
@@ -108,11 +122,9 @@ def shape_of(strokes: np.ndarray, group: np.ndarray) -> tuple[float, float]:
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     st = strokes[y0:y1, x0:x1]
     fill = float(st.sum() / group[y0:y1, x0:x1].sum())
-    sk = skeletonize(st)
-    if not sk.any():
+    if not skeletonize(st).any():
         return fill, 1.0
-    dt = cv2.distanceTransform(np.pad(st, 1).astype(np.uint8), cv2.DIST_L2, 5)[1:-1, 1:-1]
-    return fill, float(2 * np.median(dt[sk]) / min(y1 - y0, x1 - x0))
+    return fill, stroke_px(st) / min(y1 - y0, x1 - x0)
 
 
 def plausible(q: PrintStat, light_l: float, dark_l: float) -> bool:

@@ -80,8 +80,26 @@ def layout(pack: ClubPack, slots: dict[str, Slot], kit: str, facing: str,
     return out
 
 
+def _seen_accent(px: np.ndarray, main: np.ndarray, ink: tuple[int, int, int], max_chroma: float) -> np.ndarray:
+    """Accent colours `px` (N, 3 RGB) moved as the main colour `main` was moved
+    to `ink`: the same CIELAB lightness shift, chroma capped at `max_chroma`."""
+    import cv2
+
+    if not len(px):
+        return px.astype(np.uint8)
+    lab = cv2.cvtColor(np.clip(np.vstack([px, main[None], np.float32(ink)[None]]), 0, 255)
+                       .astype(np.uint8)[None], cv2.COLOR_RGB2LAB)[0].astype(np.float32)
+    acc, m, k = lab[:-2], lab[-2], lab[-1]
+    acc[:, 0] = np.clip(acc[:, 0] + (k[0] - m[0]), 0, 255)          # L* x 255/100 on both sides
+    ab = acc[:, 1:] - 128
+    c = np.linalg.norm(ab, axis=1, keepdims=True)    # 8-bit OpenCV Lab: a*, b* offset by 128, unscaled
+    acc[:, 1:] = 128 + ab * np.minimum(1.0, max_chroma / np.maximum(c, 1e-3))
+    return cv2.cvtColor(acc.astype(np.uint8)[None], cv2.COLOR_LAB2RGB)[0]
+
+
 def recolour(art: Image.Image, ink: tuple[int, int, int], max_solidity: float,
-             keep_accent: bool = True, accent_dist: float = 60.0) -> Image.Image | None:
+             keep_accent: bool = True, accent_dist: float = 60.0,
+             accent_chroma: float = 255.0) -> Image.Image | None:
     """The artwork's mark (gallery.mono_variants: plate and badge fill left
     out) in `ink`, or None when the mark is not separable or is a blob.
 
@@ -89,7 +107,10 @@ def recolour(art: Image.Image, ink: tuple[int, int, int], max_solidity: float,
     takes `ink`; parts in a clearly different colour (more than `accent_dist`
     on some channel: acs's red triangle, Fairway's magenta roof) keep it, as
     kits print a two-ink mark in two inks (review 09: a whole-mark recolour
-    turned them grey)."""
+    turned them grey). The accent is seen through the same video as the main
+    ink: it takes the main colour's lightness shift and at most
+    `accent_chroma` (review 10: file colours kept as they were were much
+    brighter than any real Bradford accent)."""
     from app.generic import gallery as G
 
     variants = G.mono_variants(art, max_solidity=max_solidity)
@@ -105,7 +126,7 @@ def recolour(art: Image.Image, ink: tuple[int, int, int], max_solidity: float,
         accent = mark & (np.abs(orig - main).max(axis=2) > accent_dist)
         if accent.sum() < 0.5 * mark.sum():
             a[..., :3] = ink
-            a[accent, :3] = orig[accent].astype(np.uint8)
+            a[accent, :3] = _seen_accent(orig[accent], main, ink, accent_chroma)
             return Image.fromarray(a, "RGBA")
     a[..., :3] = ink
     return Image.fromarray(a, "RGBA")
@@ -245,34 +266,47 @@ def chroma_420(rgb: np.ndarray) -> np.ndarray:
 
 
 def blend(region: np.ndarray, wp: Warped, draw: np.ndarray, light: np.ndarray, blur: float,
-          chroma: bool = True) -> np.ndarray:
+          chroma: float | bool = True) -> np.ndarray:
     """`region` (the frame cut to wp.box) with the print drawn on `draw`
     pixels (same cut), lit by `light`, after a Gaussian blur of `blur` px.
     Returns the new region; the input is not changed.
 
     The edge of `draw` (an arm or another player in front, a skin pixel) is
     blurred with the print: the optics that blur the print blur where it is
-    cut off, too (review 08: hard cut-offs and pin holes). With `chroma`, the
+    cut off, too (review 08: hard cut-offs and pin holes). The softening stays
+    inside `draw`: the print fades out towards the edge but never spills onto
+    what is in front of it (review 10's arm test: it spilt ~2 sigma onto the
+    player's own arm). With `chroma`, the
     print's colour goes through one 4:2:0 resampling: real footage reached us
     through the broadcaster's encode, so its colour edges are softer than its
     lightness edges, while a print drawn in full RGB keeps them sharp (review
-    08: colour/lightness edge slope 0.72-0.82 drawn vs 0.57-0.67 real)."""
+    08: colour/lightness edge slope 0.72-0.82 drawn vs 0.57-0.67 real). A
+    number `chroma` (px) adds that much Gaussian blur to the colour only:
+    one 4:2:0 pass left the colour edges about as sharp as the lightness ones
+    (review 10: 0.89-1.06 drawn vs 0.57-0.67 real), as the broadcast chain
+    resamples colour more than once."""
     import cv2
 
     w = wp.stack
     cover = draw.astype(np.float32)
     if blur > 0.05:
         w = cv2.GaussianBlur(w, (0, 0), blur)
-        cover = cv2.GaussianBlur(cover, (0, 0), blur)
+        cover = cv2.GaussianBlur(cover, (0, 0), blur) * cover
     alpha = np.clip(w[..., 3] / 255.0, 0, 1)
     sh = np.where(alpha > 1e-3, w[..., 4] / np.maximum(w[..., 3], 1e-3), 1.0)
     ink = np.where(alpha[..., None] > 1e-3, w[..., :3] / np.maximum(alpha[..., None], 1e-3), 0.0)
     drawn = (alpha * cover)[..., None]
     lit = ink * (light * sh)[..., None]
     out = np.clip(region.astype(np.float32) * (1 - drawn) + lit * drawn, 0, 255).astype(region.dtype)
-    if chroma:
+    if chroma is not False:
         near = cv2.dilate((drawn[..., 0] > 0.01).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
-        out[near] = chroma_420(out)[near]
+        near &= draw.astype(bool)              # the fabric round the print, never what is in front
+        soft = chroma_420(out)
+        if not isinstance(chroma, bool) and chroma > 0.05:
+            ycc = cv2.cvtColor(soft, cv2.COLOR_RGB2YCrCb)
+            ycc[..., 1:] = cv2.GaussianBlur(ycc[..., 1:], (0, 0), float(chroma))
+            soft = cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB)
+        out[near] = soft[near]
     return out
 
 
