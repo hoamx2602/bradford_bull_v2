@@ -45,6 +45,7 @@ Một detector học bất cứ dấu hiệu nào tách được positive khỏi
    - 85 % lượt in bỏ tấm nền của file logo (ô, huy hiệu) và chỉ in phần mực. File logo của nhà tài trợ thường có ô nền, trên áo thì hiếm.
    - 60 % in một màu mực tương phản nhất với áo; còn lại dùng màu của file nếu đọc được.
    - Bẻ cong và nếp gấp (`kit_paste.surface`), chiếu bằng homography vai–hông, lấy ánh sáng của áo.
+   - **Lọc trước khi chiếu** (`printing.prefilter`). File logo rộng 500–3.800 px, trên áo chỉ còn 15–60 px. Phép warp đọc 2×2 điểm cho mỗi px đầu ra, tức là lấy mẫu điểm. Một nét lẽ ra chỉ còn 0,3 px thì hoặc mất, hoặc thành 1 px đặc mực, nên chữ dày, gắt và lốm đốm hơn bản in thật. Với art thử có nét chiếm 20 % diện tích, ở cỡ 40 px nó ra 44 % mực, alpha tối đa 1 [ĐO-DA]. Vì vậy art (dạng premultiplied) được lấy trung bình diện tích về đúng cỡ trên màn hình rồi mới warp: ra 18 % mực, alpha tối đa 0,4. Hệ số 2× vẫn lấy mẫu điểm. Test: `tests/test_generic_compare.py`.
    - Độ mờ được chọn để **độ nét bằng bản in thật gần nhất trên chính người đó** (đo từng nét), nếu không có thì lấy trung vị của frame, cuối cùng mới dùng khoảng 1–2 px.
    - Chỉ vẽ lên pixel của chính người đó, không đè lên tay hay bàn tay (pixel gần màu da của người đó hơn màu áo). Ai đứng trước thì mask đã thuộc về người đó, nên che khuất có sẵn.
 7. **Chuỗi broadcast cho cả frame** (`degrade`). Logo và nền chịu cùng một chuỗi: CRF lấy từ hồ sơ của video, giữ độ phân giải gốc (bước 8). Không có hồ sơ (`--no-profile`) thì resample 0,6–1× rồi H.264 4:2:0 với CRF 23–33.
@@ -124,13 +125,36 @@ Script: `bradford_bulls_research/notes/2026-12-09_review-07-scripts/`. Mẫu ch�
   - Mép logo vẽ vs thật: AUC 0,63 → 0,67.
   - Lệch sắc độ > 10: 8 % → 13 %, do lấy mực tham chiếu từ mảng viền áo (§6).
 - Đây là kiểm tra nhất quán trên chính video đã đo, không phải bằng chứng cho video khác.
+- **Sau khi lọc art trước khi warp** (§2 bước 6), cùng hồ sơ:
+  - ghép cặp: 37 / 30 / **20**/39 ở conf 0,1 / 0,3 / 0,5 (trước là 35 / 24 / 15);
+  - recall logo giả 16–24 px: 0,03 → 0,27;
+  - recall logo giả 24–48 px: 0,35 → 0,25, chỉ 67 logo nên còn nhiễu.
+
+  Mục tiêu của review 07 là ≥ 25/39 ở conf 0,5, nên vẫn chưa đạt. Tỉ lệ độ đậm nét giả/thật (`metrics.json`) là 0,86 ở cỡ 16–32 px, tức là đã không còn đậm hơn.
+
+### 5.2 Bộ so sánh và người đánh giá bằng mắt
+
+Mỗi lần chạy `synth_frames.py` ghi `OUT/review/compare/` (module `compare`):
+
+| File | Nội dung |
+|---|---|
+| `brands_NN.jpg` | Theo brand: hàng logo thật (crop E0, gần cỡ nhất) trên hàng logo giả, phóng điểm ảnh gốc cùng một hệ số (nearest), chú thích cỡ, tương phản, độ nét, độ đậm nét |
+| `context_NN.jpg` | Logo kèm xung quanh gấp khoảng 3 lần box: áo, nếp, ánh sáng, che khuất |
+| `erase_NN.jpg` | Bản in thật trước và sau khi xoá, cùng tỉ lệ |
+| `metrics.json` | Trung vị các thống kê không nhãn, giả và thật, theo brand, clip, cỡ; `ratio` = giả/thật |
+
+Độ đậm nét (`realism.stroke_stats`): tách mực bằng Otsu trên khoảng cách Lab tới viền crop, rồi lấy độ rộng nét (2 × trung vị khoảng cách tới nền dọc khung xương) chia cạnh ngắn của mực, cùng tỉ lệ phủ mực.
+
+Bảng ghép theo kiểu cũ (`compare.jpg`) thu mỗi crop về một ô cố định nên che đúng những thứ phân biệt bản vẽ với bản in: độ đậm nét, răng cưa, độ mờ ở cỡ thật. Nó đã được bỏ.
+
+Sau mỗi lần chạy, agent `synth-visual-reviewer` (`.claude/agents/`) đọc các sheet này, chấm 13 khía cạnh (1–5), tìm cơ chế trong code và ghi brief vào `bradford_bulls_research/notes/`.
 
 ## 6. Phạm vi: chưa kiểm
 
 - **Chưa train, chưa có tập đánh giá có nhãn.** Bộ nhãn cũ (584 ảnh, 1.903 box, chỉ logo Bradford áo nhà) nằm trên máy Windows. Chạy các nhóm so sánh của review 05 (chỉ thật, dán phẳng, giả đầy đủ, giả rồi fine-tune), chốt trước khi chạy.
 - **Mọi ngưỡng ở §2–§3 là [SL]**, chỉnh trên 5 clip chẩn đoán. Riêng ngưỡng "bản in > 30 % thân" mới xem phân bố (p90 0,25, loại 4/50 thân); các ngưỡng khác chưa có phân tích độ nhạy.
 - **Màu mực tham chiếu lẫn màu viền áo.** Ở H, các mảng chevron đỏ và hổ phách bị tay hoặc mép cắt nên không chạy từ mép tới mép áo, và bị coi là bản in. Vì vậy một phần logo được vẽ bằng màu viền áo. Chưa có cách không cần nhãn để tách chúng khỏi mực của nhà tài trợ.
-- **Độ đậm nét** chưa đo và chưa chỉnh.
+- **Độ đậm nét** đã sửa phần lấy mẫu điểm (§2 bước 6). Chưa chỉnh theo độ đậm của bản in thật trong video. `stroke_stats` trên crop nhỏ hơn 16 px không tin được.
 - **CRF chỉ là cận dưới** (chạm sàn lưới). Video nén mạnh hơn (stream mạng, bản ghi màn hình) chưa được thử.
 - **Xoá chưa sạch hết:** khoảng 1/3 logo thật xoá xong vẫn bị RF-DETR cũ nhận ra ở conf 0,5. Đã cho vào ignore, nhưng mất mẫu âm ở những chỗ đó. Sọc kết thúc giữa áo (không chạm biên) bị coi là bản in; nếu nhiều thì cả áo bị loại.
 - **Mới chỉ thân áo.** Logo ở vai, tay áo, quần, tất chưa được vẽ, và các vùng đó là ignore.

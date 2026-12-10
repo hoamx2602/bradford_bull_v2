@@ -43,6 +43,42 @@ def border_saturation(rgb: np.ndarray, frac: float = 0.08) -> float:
     return float(cv2.cvtColor(ring[None].astype(np.uint8), cv2.COLOR_RGB2HSV)[0, :, 1].mean())
 
 
+def stroke_stats(rgb: np.ndarray, up: int = 4, ring: float = 0.1, min_dist: float = 12.0
+                 ) -> tuple[float, float] | None:
+    """Stroke weight of the mark in a logo crop (with its pad), label-free:
+    (stroke width / short side of the ink, share of the ink box that is ink),
+    or None when nothing stands out. Ink: pixels farther (Lab) from the crop
+    rim's median than Otsu's split; stroke width: twice the median distance
+    to the background along the ink skeleton. The crop is upsampled `up`x so
+    a 2 px stroke is not a single quantised value."""
+    import cv2
+    from skimage.morphology import skeletonize
+
+    h, w = rgb.shape[:2]
+    if min(h, w) < 8:
+        return None
+    big = cv2.resize(rgb, (w * up, h * up), interpolation=cv2.INTER_CUBIC)
+    lab = cv2.cvtColor(big.astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
+    b = max(1, int(ring * min(lab.shape[:2])))
+    rim = np.concatenate([lab[:b].reshape(-1, 3), lab[-b:].reshape(-1, 3),
+                          lab[:, :b].reshape(-1, 3), lab[:, -b:].reshape(-1, 3)])
+    d = np.linalg.norm(lab - np.median(rim, axis=0), axis=2)
+    if d.max() < min_dist:
+        return None
+    _, ink = cv2.threshold((d * 255 / d.max()).astype(np.uint8), 0, 1, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    ink = ink.astype(bool)
+    ink[:b], ink[-b:], ink[:, :b], ink[:, -b:] = False, False, False, False
+    ys, xs = np.nonzero(ink)
+    if len(ys) < 20:
+        return None
+    hh, ww = ys.max() - ys.min() + 1, xs.max() - xs.min() + 1
+    skel = skeletonize(ink)
+    if skel.sum() < 5:
+        return None
+    width = 2 * float(np.median(cv2.distanceTransform(ink.astype(np.uint8), cv2.DIST_L2, 5)[skel]))
+    return width / min(hh, ww), float(ink.sum() / (hh * ww))
+
+
 BUCKETS = ((0, 16), (16, 32), (32, 64), (64, 10_000))
 
 

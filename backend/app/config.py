@@ -532,6 +532,9 @@ class Settings(BaseSettings):
     # Optical blur of the drawn prints (frame px, range) where no real print of
     # the player or the frame gives a sharpness to match (design/16 §2).
     generic_synth_print_blur_px: list[float] = [1.0, 2.0]
+    # Artwork is area-averaged to this many times its on-screen size before the
+    # perspective warp (no point-sampling of a 3,000 px logo into 40 px).
+    generic_synth_print_oversample: float = Field(default=1.0, ge=1.0, le=8.0)
     # Used players left without prints, and backs given a number again.
     generic_synth_blank_share: float = Field(default=0.15, ge=0, le=1)
     generic_synth_number_share: float = Field(default=0.8, ge=0, le=1)

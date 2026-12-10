@@ -9,8 +9,10 @@ design/16 §2.8), unless --no-profile.
 
 Writes OUT/images/*.jpg, OUT/ignore/*.png (ignore mask per image),
 OUT/annotations.json (COCO; ignore pieces are iscrowd=1 with RLE masks),
-OUT/review/ (frames with boxes and ignore tint, synthetic vs real crop sheet)
-and OUT/summary.json. No model is trained here.
+OUT/review/ (frames with boxes and ignore tint) and OUT/review/compare/
+(synthetic next to real logos at the same pixel scale, per brand, in context,
+erased prints before and after, with metrics.json: design/16 §5.2; the sheets
+the visual reviewer reads), and OUT/summary.json. No model is trained here.
 
 Usage (from backend/):
     python scripts/synth_frames.py                       # clips A D E G H, a frame every 2 s
@@ -32,7 +34,7 @@ from app.config import DATA_ROOT, REGISTRY_DIR, REPO_ROOT, get_settings, resolve
 from app.generic import gallery as G  # noqa: E402
 from app.generic.registry import load_registry  # noqa: E402
 from app.generic.registry.validator import image_problem  # noqa: E402
-from app.generic.synth import coco, degrade, frame_render, people, realism  # noqa: E402
+from app.generic.synth import coco, compare, degrade, frame_render, people, realism  # noqa: E402
 from app.generic.synth import profile as R  # noqa: E402
 
 # The diagnosis clips (design/14). Clips C and F stay out: held back for evaluation.
@@ -56,6 +58,41 @@ def frames(path: Path, every_sec: float):
             yield i, bgr
         i += 1
     cap.release()
+
+
+def cut(img: np.ndarray, box, pad: float) -> np.ndarray:
+    """`box` (x0, y0, x1, y1) grown by `pad` x its long side on each side."""
+    x0, y0, x1, y1 = box
+    m = pad * max(x1 - x0, y1 - y0)
+    return img[max(0, int(y0 - m)):int(y1 + m) + 1, max(0, int(x0 - m)):int(x1 + m) + 1]
+
+
+def real_crops(folder: Path, clips_dir: Path) -> list[compare.Crop]:
+    """E0's real logo crops (old detector, conf >= 0.5) with their context
+    cut from the clip frame they came from."""
+    import cv2
+
+    meta, params = folder / "crops.json", folder / "crops_params.json"
+    if not meta.exists():
+        return []
+    names = json.loads(params.read_text())["clips"] if params.exists() else {}
+    rows = json.loads(meta.read_text())
+    out = []
+    for clip in sorted({r["clip"] for r in rows}):
+        video = clips_dir / names.get(clip, "")
+        cap = cv2.VideoCapture(str(video)) if video.is_file() else None
+        for r in [r for r in rows if r["clip"] == clip]:
+            ctx = None
+            if cap is not None:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, r["frame"])
+                ok, bgr = cap.read()
+                ctx = cut(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), r["box"], 1.0) if ok else None
+            img = np.asarray(Image.open(folder / "crops" / r["file"]).convert("RGB"))
+            tag = Path(names[clip]).stem.split("_")[0] if clip in names else clip
+            out.append(compare.Crop(img, r["short_px"], r["label"], tag, ctx))
+        if cap is not None:
+            cap.release()
+    return out
 
 
 def main() -> int:
@@ -96,6 +133,7 @@ def main() -> int:
     (args.out / "review").mkdir(exist_ok=True)
     (args.out / "ignore").mkdir(exist_ok=True)
     images, anns, crops, chains = [], [], [], Counter()
+    syn_crops, erase_pairs = [], []
     sizes, sizes_in, visible, slots_seen, weak = [], [], [], Counter(), 0
     ignore_share = []
     detect = lambda bgr: people.detect_people(bgr, seg, pose, dev, s.generic_synth_frame_imgsz,  # noqa: E731
@@ -127,7 +165,10 @@ def main() -> int:
                     if got:
                         drawn[video.name].append((min(lb.box[2] - lb.box[0], lb.box[3] - lb.box[1]), got[0]))
             chains[info["codec"]] += 1
-            name = f"{video.stem.split('_')[0]}_{fno:05d}.jpg"
+            tag = video.stem.split("_")[0]
+            name = f"{tag}_{fno:05d}.jpg"
+            for box in r.erased[:3]:                      # a few erased prints per frame, before / after
+                erase_pairs.append((cut(rgb, box, 0.3), cut(out, box, 0.3), tag))
             Image.fromarray(out).save(args.out / "images" / name, quality=95)
             Image.fromarray(r.ignore.astype(np.uint8) * 255).save(args.out / "ignore" / name.replace(".jpg", ".png"))
             ignore_share.append(float(r.ignore.mean()))
@@ -149,10 +190,10 @@ def main() -> int:
                 sizes_in.append(short * s.generic_synth_model_input_px / max(w, h))
                 visible.append(lb.visible)
                 slots_seen[lb.slot] += 1
-                m = 0.1 * max(x1 - x0, y1 - y0)
-                c = out[max(0, int(y0 - m)):int(y1 + m) + 1, max(0, int(x0 - m)):int(x1 + m) + 1]
+                c = cut(out, lb.box, 0.1)
                 if min(c.shape[:2]) >= 6:
                     crops.append((short, c))
+                    syn_crops.append(compare.Crop(c, short, lb.brand, tag, cut(out, lb.box, 1.0)))
             if len(images) <= 8:
                 review(out, labels, r.ignore).save(args.out / "review" / f"frame_{name}", quality=90)
             print(f"  {name}: {len(ppl)} people (+{len(extra)} unused), {len(labels)} logos, "
@@ -160,10 +201,16 @@ def main() -> int:
     (args.out / "annotations.json").write_text(json.dumps(
         {"images": images, "annotations": anns, "categories": [{"id": 1, "name": "logo"}],
          "info": {"design": "docs/design/16", "club": args.club, "kit": args.kit, "seed": args.seed}}))
-    meta = args.real / "crops.json"
-    real = ([(c["short_px"], np.asarray(Image.open(args.real / "crops" / c["file"]).convert("RGB")))
-             for c in json.loads(meta.read_text())] if meta.exists() else [])
-    sheet([c for _, c in crops], [c for _, c in real]).save(args.out / "review" / "compare.jpg", quality=90)
+    real_c = real_crops(args.real, CLIPS)
+    real = [(c.short_px, c.image) for c in real_c]
+    cmp_dir = args.out / "review" / "compare"
+    cmp_dir.mkdir(parents=True, exist_ok=True)
+    for kind, pages in (("brands", compare.brand_sheets(syn_crops, real_c)),
+                        ("context", compare.context_sheets(syn_crops, real_c)),
+                        ("erase", compare.erase_sheets(erase_pairs))):
+        for i, pg in enumerate(pages, 1):
+            pg.save(cmp_dir / f"{kind}_{i:02d}.jpg", quality=92)
+    (cmp_dir / "metrics.json").write_text(json.dumps(compare.metrics(syn_crops, real_c), indent=1))
     pct = lambda a: [round(float(v), 1) for v in np.percentile(a, [10, 50, 90])] if len(a) else []  # noqa: E731
     summary = {
         "frames": len(images), "logos": len(sizes), "weakPrintsIgnored": weak,
@@ -194,24 +241,6 @@ def review(frame: np.ndarray, labels, ignore: np.ndarray) -> Image.Image:
     for lb in labels:
         d.rectangle(lb.box, outline=(0, 255, 0), width=2)
     return im
-
-
-def sheet(synthetic: list[np.ndarray], real: list[np.ndarray], n: int = 48, cell: int = 64) -> Image.Image:
-    """Left: synthetic logo crops, right: real broadcast crops, `n` each."""
-    cols = 8
-    rows = (n + cols - 1) // cols
-    out = Image.new("RGB", (2 * cols * cell + 24, rows * cell + 20), (24, 24, 24))
-    d = ImageDraw.Draw(out)
-    d.text((4, 4), "synthetic (drawn on real players)", fill=(230, 230, 230))
-    d.text((cols * cell + 28, 4), "real broadcast crops", fill=(230, 230, 230))
-    for side, group in ((0, synthetic), (1, real)):
-        pick = [group[int(i)] for i in np.linspace(0, len(group) - 1, min(n, len(group)))] if group else []
-        for i, c in enumerate(pick):
-            t = Image.fromarray(c)
-            t.thumbnail((cell - 4, cell - 4))
-            x = side * (cols * cell + 24) + (i % cols) * cell
-            out.paste(t, (x + (cell - t.width) // 2, 20 + (i // cols) * cell + (cell - t.height) // 2))
-    return out
 
 
 if __name__ == "__main__":

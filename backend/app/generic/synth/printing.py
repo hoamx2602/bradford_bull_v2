@@ -140,9 +140,31 @@ class Warped:
         return np.clip(self.stack[..., 3] / 255.0, 0, 1)
 
 
-def _warp(stack: np.ndarray, dst: np.ndarray, shape: tuple[int, int]) -> Warped | None:
+def prefilter(stack: np.ndarray, dst: np.ndarray, oversample: float) -> np.ndarray:
+    """`stack` area-averaged down to `oversample` x the size it will have at
+    `dst` (premultiplied, so the average is the coverage). Without it, a 3,000 px
+    logo mapped to 40 px is point-sampled: a stroke 0.3 px wide at that size
+    comes out either missing or as a full-ink pixel, so prints read bolder and
+    harder than real ones, in broken, speckled strokes (design/16 §2.6)."""
     import cv2
 
+    h, w = stack.shape[:2]
+    d = np.asarray(dst, np.float64)
+    out_w = max(np.linalg.norm(d[1] - d[0]), np.linalg.norm(d[2] - d[3]))
+    out_h = max(np.linalg.norm(d[3] - d[0]), np.linalg.norm(d[2] - d[1]))
+    nw, nh = max(2, round(out_w * oversample)), max(2, round(out_h * oversample))
+    if nw >= w and nh >= h:
+        return stack
+    nw, nh = min(nw, w), min(nh, h)
+    parts = [cv2.resize(np.ascontiguousarray(stack[..., i:i + 4]), (nw, nh), interpolation=cv2.INTER_AREA)
+             for i in range(0, stack.shape[2], 4)]
+    return np.concatenate([q if q.ndim == 3 else q[..., None] for q in parts], axis=2)
+
+
+def _warp(stack: np.ndarray, dst: np.ndarray, shape: tuple[int, int], oversample: float = 1.0) -> Warped | None:
+    import cv2
+
+    stack = prefilter(stack, dst, oversample)
     h, w = stack.shape[:2]
     x0, y0 = np.floor(dst.min(0)).astype(int)
     x1, y1 = np.ceil(dst.max(0)).astype(int) + 1
@@ -187,7 +209,7 @@ def warp_print(sp: SlotPrint, art: Image.Image, m: np.ndarray, shape: tuple[int,
     u, v = sp.uv
     uv = np.array([[u - fu / 2, v - fv / 2], [u + fu / 2, v - fv / 2],
                    [u + fu / 2, v + fv / 2], [u - fu / 2, v + fv / 2]])
-    return _warp(_stack(bent, s.shade), uv_to_px(m, uv), shape)
+    return _warp(_stack(bent, s.shade), uv_to_px(m, uv), shape, settings.generic_synth_print_oversample)
 
 
 def blend(region: np.ndarray, wp: Warped, draw: np.ndarray, light: np.ndarray, blur: float) -> np.ndarray:

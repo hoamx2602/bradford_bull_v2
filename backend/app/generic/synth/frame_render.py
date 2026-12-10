@@ -25,7 +25,7 @@ synthetic. Per player with a usable torso (`analyse`):
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from PIL import Image
@@ -56,6 +56,7 @@ class Rendered:
     labels: list[Label]
     ignore: np.ndarray                       # (H, W) bool
     strokes: list[tuple[int, int, np.ndarray]]   # per label: (x0, y0, stroke mask cut to its box)
+    erased: list[tuple[int, int, int, int]] = field(default_factory=list)   # boxes of erased real prints
 
 
 @dataclass
@@ -293,6 +294,7 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
     keep_pos = np.zeros(shape, bool)
     weak = np.zeros(shape, bool)
     erased = np.zeros(shape, bool)
+    erased_boxes: list[tuple[int, int, int, int]] = []
     for msk in extra:
         ign |= msk
     labels: list[Label] = []
@@ -309,6 +311,8 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
             # an erased real logo may leave a ghost a detector still reads
             # (review 07: an old detector fired on 31 % at confidence 0.5): never background
             erased |= pm
+            ys_, xs_ = np.nonzero(pm)
+            erased_boxes.append((int(xs_.min()), int(ys_.min()), int(xs_.max()) + 1, int(ys_.max()) + 1))
         if sh.torso.facing == "back" and rng.random() < settings.generic_synth_number_share:
             ink = (20, 20, 20) if sum(sh.base) > 380 else (240, 240, 240)
             wp = P.number_print(ink, rng, sh.m, shape)
@@ -326,4 +330,4 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
         for _ in range(int(rng.poisson(settings.generic_synth_fake_erase_rate))):
             E.fake_erase(out, sh.fabric, 0.2 * sh.torso.shoulder_px, rng, keep_pos | weak)
     ignore = (ign & ~keep_shirt & ~keep_pos) | ((weak | erased) & ~keep_pos)
-    return Rendered(out, labels, ignore, strokes)
+    return Rendered(out, labels, ignore, strokes, erased_boxes)
