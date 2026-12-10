@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
+from app.config import get_settings
 from app.generic.synth import degrade as D
 from app.generic.synth import frame_render as F
 from app.generic.synth import profile as R
@@ -170,3 +171,16 @@ def test_shape_of_measures_stroke_weight():
     patch[10:50, 10:110] = True
     w_thin, w_bold = R.shape_of(thin.astype(bool), thin.astype(bool))[1], R.shape_of(bold.astype(bool), bold.astype(bool))[1]
     assert w_bold > 2 * w_thin and R.shape_of(patch, patch) == pytest.approx((1.0, 1.0), abs=0.1)
+
+
+def test_a_redrawn_number_takes_the_ink_of_number_sized_prints():
+    # small prints read lighter (blurred into the shirt) than big ones (review 11)
+    white = (225, 225, 230)
+    prof = _profile((white, (110, 110, 120), 30.0, 22.0), (white, (115, 112, 120), 28.0, 26.0),
+                    (white, (55, 55, 65), 55.0, 80.0))
+    s = get_settings()
+    rng = np.random.default_rng(0)
+    assert all(F.number_ink(prof, white, rng, s) == (55, 55, 65) for _ in range(10))
+    small = _profile((white, (110, 110, 120), 30.0, 22.0))
+    assert F.number_ink(small, white, rng, s) == (110, 110, 120)     # none that big: any reference
+    assert F.number_ink(None, white, rng, s) == (20, 20, 20)         # no profile: black on a light shirt

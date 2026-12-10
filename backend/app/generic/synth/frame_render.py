@@ -103,16 +103,17 @@ def on_pitch(frame: np.ndarray, p: Person, everyone: np.ndarray, min_green: floa
 
 
 def skin_colour(frame: np.ndarray, p: Person, t: Torso, kp_conf: float = 0.3,
-                min_a: float = 6.0) -> tuple[int, int, int] | None:
+                min_a: float = 6.0, dark_l: float = 25.0) -> tuple[int, int, int] | None:
     """The wearer's own skin colour: his face (around the nose keypoint) or,
     seen from behind, his forearms (elbow to wrist; rugby and football shirts
     are short-sleeved), inside his mask; None when neither is seen.
 
-    A sample with CIELAB a* < `min_a` is not skin (a long sleeve, a glove,
-    hair, a shadowed shirt: grey, olive or green), whatever its lightness, and
-    the next spot is tried. Skin of every tone is reddish, a* >= 7 in the clips
-    even under a lavender cast, against <= 5 for those (review 10: a dark
-    "skin" sample, L* 14-18, kept a navy back number out of the shirt)."""
+    A sample both dark (L* < `dark_l`) and not reddish (a* < `min_a`) is not
+    skin but a long sleeve, a glove or hair, and the next spot is tried
+    (review 10: such a sample, L* 14-18, kept a navy back number out of the
+    shirt). Lighter samples are kept whatever their a*: under warm floodlights
+    real forearms read a* < 6 (review 11: a* alone dropped 57-62 % of the
+    players' samples in three clips)."""
     import cv2
 
     from app.generic.synth.erase import dominant_colour
@@ -133,7 +134,8 @@ def skin_colour(frame: np.ndarray, p: Person, t: Torso, kp_conf: float = 0.3,
         skin = box & p.mask
         if skin.sum() >= 12:
             c = dominant_colour(frame, skin)
-            if float(cv2.cvtColor(np.uint8([[c]]), cv2.COLOR_RGB2LAB)[0, 0, 1]) - 128 >= min_a:
+            lab = cv2.cvtColor(np.uint8([[c]]), cv2.COLOR_RGB2LAB)[0, 0].astype(float)
+            if lab[0] * 100 / 255 >= dark_l or lab[1] - 128 >= min_a:
                 return c
     return None
 
@@ -162,7 +164,8 @@ def analyse(frame: np.ndarray, p: Person, everyone: np.ndarray, settings) -> Shi
         return None
     base = E.dominant_colour(frame, region)
     rough = E.fabric_mask(frame, region, base)
-    skin = skin_colour(frame, p, t, min_a=settings.generic_synth_skin_min_a)
+    skin = skin_colour(frame, p, t, min_a=settings.generic_synth_skin_min_a,
+                       dark_l=settings.generic_synth_skin_dark_l)
     if E.bare_torso(base, skin, settings.generic_synth_skin_dist) or rough.sum() < settings.generic_synth_min_fabric_share * region.sum():
         return None
     # light from fabric, fabric from light, twice: grey ink on a white shirt first
@@ -187,16 +190,21 @@ def analyse(frame: np.ndarray, p: Person, everyone: np.ndarray, settings) -> Shi
         inside = region[y0:y1, x0:x1]
         sk_all = E.skin_pixels(frame[y0:y1, x0:x1], skin, base, 2 * settings.generic_synth_skin_dist)
         sk_all &= p.mask[y0:y1, x0:x1]
-        n_, lab_ = cv2.connectedComponents(sk_all.astype(np.uint8), connectivity=8)
-        outside_px = np.bincount(lab_[sk_all & ~inside], minlength=n_)
+        # the reach test runs on the opened mask: a thin mid-tone rim round a
+        # number that touches a real forearm no longer links the number to it
+        # (review 11: the "26" on a back stayed unerased, with a hole in it)
+        k = max(3, 2 * round(settings.generic_synth_skin_open * t.shoulder_px) + 1)
+        ker = np.ones((k, k), np.uint8)
+        body = cv2.morphologyEx(sk_all.astype(np.uint8), cv2.MORPH_OPEN, ker)
+        n_, lab_ = cv2.connectedComponents(body, connectivity=8)
+        outside_px = np.bincount(lab_[body.astype(bool) & ~inside], minlength=n_)
         hand = np.flatnonzero(outside_px >= (settings.generic_synth_hand_min * t.shoulder_px) ** 2)
-        sk = np.isin(lab_, hand[hand > 0]) & inside
+        patches = np.isin(lab_, hand[hand > 0]) & inside
+        sk = sk_all & inside & cv2.dilate(patches.astype(np.uint8), ker).astype(bool)
         # prints are drawn around single skin-coloured pixels, cut only by whole
         # patches of skin: on cream, amber or orange kits single fabric pixels fall
         # near skin colour, and cutting them out punched pin holes in the prints
-        # (review 08). The analysis below still leaves every such pixel out.
-        k = max(3, 2 * round(settings.generic_synth_skin_open * t.shoulder_px) + 1)
-        patches = cv2.morphologyEx(sk.astype(np.uint8), cv2.MORPH_OPEN, np.ones((k, k), np.uint8)).astype(bool)
+        # (review 08). The analysis leaves the whole hand out, its rim included.
         paint = region.copy()
         paint[y0:y1, x0:x1] &= ~patches
         region = region.copy()
@@ -266,7 +274,8 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
     if real_ink is not None and rng.random() < settings.generic_synth_profile_ink_share:
         # the ink this kit's real prints show in this video, as seen (lit, blurred, compressed)
         mark = P.recolour(art, real_ink, settings.generic_gallery_mono_max_solidity,
-                          accent_chroma=settings.generic_synth_accent_max_chroma)
+                          accent_chroma=settings.generic_synth_accent_max_chroma, base=sh.base,
+                          accent_contrast=tuple(settings.generic_synth_accent_contrast))
         chosen = (mark, "profile") if mark is not None else chosen
     if chosen is None:
         return None
@@ -331,6 +340,24 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
                  round(got[0], 2) if got else 0.0, blur, chosen[1]), (x0, y0, strokes)
 
 
+def number_ink(profile: R.Profile | None, base: tuple[int, int, int], rng: np.random.Generator,
+               settings) -> tuple[int, int, int]:
+    """Ink for a redrawn back number: a reference ink of this kit's real prints
+    of number size (>= NUMBER_INK_MIN_PX), else of any reference print, else
+    black or white. Small prints read lighter, blurred into the shirt (review
+    11: L* 44 at 16-32 px vs 25.5 at >= 64 px; a fixed (20, 20, 20) gave
+    L* 11 vs 27 real, review 10)."""
+    refs = dict(max_chroma=settings.generic_synth_profile_max_ink_chroma,
+                light_l=settings.generic_synth_profile_light_base_l,
+                dark_l=settings.generic_synth_profile_dark_base_l)
+    for min_px in (settings.generic_synth_number_ink_min_px, settings.generic_synth_profile_min_px):
+        ink = R.ink_for(profile, base, rng, settings.generic_synth_profile_base_dist,
+                        settings.generic_synth_profile_min_contrast, min_px, **refs)
+        if ink is not None:
+            return ink
+    return (20, 20, 20) if sum(base) > 380 else (240, 240, 240)
+
+
 def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray], pack: ClubPack,
                  slots: dict[str, Slot], kit: str, logos: dict[str, list[Image.Image]],
                  rng: np.random.Generator, settings, profile: R.Profile | None = None) -> Rendered:
@@ -370,14 +397,7 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
             ys_, xs_ = np.nonzero(pm)
             erased_boxes.append((int(xs_.min()), int(ys_.min()), int(xs_.max()) + 1, int(ys_.max()) + 1))
         if sh.torso.facing == "back" and rng.random() < settings.generic_synth_number_share:
-            # the ink of this kit's real prints as seen in the video (review 10: a
-            # fixed (20, 20, 20) gave numbers L* 11 vs 27 real), else black / white
-            ink = R.ink_for(profile, sh.base, rng, settings.generic_synth_profile_base_dist,
-                            settings.generic_synth_profile_min_contrast, settings.generic_synth_profile_min_px,
-                            max_chroma=settings.generic_synth_profile_max_ink_chroma,
-                            light_l=settings.generic_synth_profile_light_base_l,
-                            dark_l=settings.generic_synth_profile_dark_base_l)
-            ink = ink or ((20, 20, 20) if sum(sh.base) > 380 else (240, 240, 240))
+            ink = number_ink(profile, sh.base, rng, settings)
             wp = P.number_print(ink, rng, sh.m, shape)
             if wp is not None:
                 x0, y0, x1, y1 = wp.box

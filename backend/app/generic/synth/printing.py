@@ -80,17 +80,31 @@ def layout(pack: ClubPack, slots: dict[str, Slot], kit: str, facing: str,
     return out
 
 
-def _seen_accent(px: np.ndarray, main: np.ndarray, ink: tuple[int, int, int], max_chroma: float) -> np.ndarray:
-    """Accent colours `px` (N, 3 RGB) moved as the main colour `main` was moved
-    to `ink`: the same CIELAB lightness shift, chroma capped at `max_chroma`."""
+def _seen_accent(px: np.ndarray, main: np.ndarray, ink: tuple[int, int, int], max_chroma: float,
+                 base: tuple[int, int, int] | None = None,
+                 contrast: tuple[float, float] = (0.6, 1.2)) -> np.ndarray:
+    """Accent colours `px` (N, 3 RGB) seen as the main colour `main` is seen
+    in `ink`: chroma capped at `max_chroma`, and lightness on the ink's side
+    of the shirt `base`, at `contrast` (lo, hi) times the ink's lightness
+    contrast with the shirt. A plain shift by the main colour's change put
+    light file accents (mcp ring, acs triangle) at L* 75-97 on white shirts
+    and dark ones at L* 1-3 (review 11). Without `base`, that shift."""
     import cv2
 
     if not len(px):
         return px.astype(np.uint8)
-    lab = cv2.cvtColor(np.clip(np.vstack([px, main[None], np.float32(ink)[None]]), 0, 255)
-                       .astype(np.uint8)[None], cv2.COLOR_RGB2LAB)[0].astype(np.float32)
-    acc, m, k = lab[:-2], lab[-2], lab[-1]
+    rows = [px, main[None], np.float32(ink)[None]] + ([np.float32(base)[None]] if base is not None else [])
+    lab = cv2.cvtColor(np.clip(np.vstack(rows), 0, 255).astype(np.uint8)[None],
+                       cv2.COLOR_RGB2LAB)[0].astype(np.float32)
+    n = len(px)
+    acc, m, k = lab[:n], lab[n], lab[n + 1]
     acc[:, 0] = np.clip(acc[:, 0] + (k[0] - m[0]), 0, 255)          # L* x 255/100 on both sides
+    if base is not None:
+        b = lab[n + 2][0]
+        span = k[0] - b
+        if abs(span) > 1e-3:
+            t = np.clip((acc[:, 0] - b) / span, *contrast)
+            acc[:, 0] = np.clip(b + t * span, 0, 255)
     ab = acc[:, 1:] - 128
     c = np.linalg.norm(ab, axis=1, keepdims=True)    # 8-bit OpenCV Lab: a*, b* offset by 128, unscaled
     acc[:, 1:] = 128 + ab * np.minimum(1.0, max_chroma / np.maximum(c, 1e-3))
@@ -99,7 +113,8 @@ def _seen_accent(px: np.ndarray, main: np.ndarray, ink: tuple[int, int, int], ma
 
 def recolour(art: Image.Image, ink: tuple[int, int, int], max_solidity: float,
              keep_accent: bool = True, accent_dist: float = 60.0,
-             accent_chroma: float = 255.0) -> Image.Image | None:
+             accent_chroma: float = 255.0, base: tuple[int, int, int] | None = None,
+             accent_contrast: tuple[float, float] = (0.6, 1.2)) -> Image.Image | None:
     """The artwork's mark (gallery.mono_variants: plate and badge fill left
     out) in `ink`, or None when the mark is not separable or is a blob.
 
@@ -108,9 +123,10 @@ def recolour(art: Image.Image, ink: tuple[int, int, int], max_solidity: float,
     on some channel: acs's red triangle, Fairway's magenta roof) keep it, as
     kits print a two-ink mark in two inks (review 09: a whole-mark recolour
     turned them grey). The accent is seen through the same video as the main
-    ink: it takes the main colour's lightness shift and at most
-    `accent_chroma` (review 10: file colours kept as they were were much
-    brighter than any real Bradford accent)."""
+    ink: at most `accent_chroma` (review 10: file colours kept as they were
+    were much brighter than any real Bradford accent), and on the shirt
+    `base` a lightness contrast within `accent_contrast` of the ink's
+    (`_seen_accent`)."""
     from app.generic import gallery as G
 
     variants = G.mono_variants(art, max_solidity=max_solidity)
@@ -126,7 +142,7 @@ def recolour(art: Image.Image, ink: tuple[int, int, int], max_solidity: float,
         accent = mark & (np.abs(orig - main).max(axis=2) > accent_dist)
         if accent.sum() < 0.5 * mark.sum():
             a[..., :3] = ink
-            a[accent, :3] = _seen_accent(orig[accent], main, ink, accent_chroma)
+            a[accent, :3] = _seen_accent(orig[accent], main, ink, accent_chroma, base, accent_contrast)
             return Image.fromarray(a, "RGBA")
     a[..., :3] = ink
     return Image.fromarray(a, "RGBA")

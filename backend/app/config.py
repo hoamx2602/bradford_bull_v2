@@ -578,15 +578,23 @@ class Settings(BaseSettings):
     # lightness shift and at most this CIELAB chroma (real Bradford accents:
     # p95 C* 4-18 per brand, review 10).
     generic_synth_accent_max_chroma: float = Field(default=20.0, ge=0)
+    # ... and a lightness contrast with the shirt of (lo, hi) x the main ink's,
+    # on the same side (no white-on-white ring, no near-black on a mid ink).
+    generic_synth_accent_contrast: tuple[float, float] = (0.6, 1.2)
+    # Redrawn back numbers take the ink of real prints at least this big (px,
+    # short side), else of any reference print.
+    generic_synth_number_ink_min_px: float = Field(default=48.0, gt=0)
     # Extra Gaussian blur (px) of a drawn print's colour (YCrCb chroma) only,
     # after one 4:2:0 pass: broadcast colour edges are softer than lightness.
     generic_synth_print_chroma_blur: float = Field(default=1.0, ge=0)
     # A skin-coloured piece on the shirt is a hand or forearm only when at least
     # (this x shoulder width)^2 of it lies on the player outside the torso.
     generic_synth_hand_min: float = Field(default=0.05, gt=0)
-    # A skin sample (face, forearm) is skin only with CIELAB a* at least this:
-    # skin samples in the clips >= 7, sleeves / gloves / hair / shadow <= 5.
+    # A skin sample (face, forearm) darker than SKIN_DARK_L (L*) and less red
+    # than SKIN_MIN_A (a*) is a sleeve, glove or hair, not skin (dark wrong
+    # samples a* <= 5; lighter samples kept: warm light lowers real skin's a*).
     generic_synth_skin_min_a: float = Field(default=6.0)
+    generic_synth_skin_dark_l: float = Field(default=25.0, ge=0, le=100)
     # Per-match normalisation of brand scores (z-score per brand over the crops
     # of one match) against "hub" brands; matches with fewer crops are left raw.
     # 0 = off. Off by default: E0 2026-12-09 gave +7 pts on SigLIP v1 and -3 pts

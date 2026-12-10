@@ -197,3 +197,20 @@ def test_a_grey_or_olive_forearm_sample_is_not_taken_as_skin():
         x, y = ((p.kpts[e, :2] + p.kpts[w, :2]) / 2).astype(int)
         f[y - 12:y + 13, x - 12:x + 13] = (109, 69, 75)          # dark skin in a pink-cast frame
     assert F.skin_colour(f, p, t) is not None
+
+
+def test_a_light_accent_on_a_white_shirt_is_drawn_near_the_ink_not_near_the_shirt():
+    import cv2
+    from PIL import Image
+
+    a = np.zeros((40, 120, 4), np.uint8)
+    a[5:35, 5:70] = (20, 20, 20, 255)                           # the word, black
+    a[5:35, 85:110] = (250, 200, 200, 255)                      # a pale pink ring
+    for x in range(8, 68, 8):
+        a[10:30, x:x + 3] = 0
+    white, ink = (225, 225, 230), (60, 60, 70)
+    out = np.asarray(P.recolour(Image.fromarray(a, "RGBA"), ink, 0.7, accent_chroma=20.0, base=white))
+    L = lambda c: cv2.cvtColor(np.uint8([[c]]), cv2.COLOR_RGB2LAB)[0, 0, 0] * 100 / 255   # noqa: E731
+    lw, li, la = L(white), L(ink), L(tuple(out[20, 95, :3]))
+    assert li < la < lw                                          # between ink and shirt ...
+    assert (lw - la) >= 0.55 * (lw - li)                         # ... at >= 0.6 of the ink's contrast

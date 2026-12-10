@@ -213,7 +213,9 @@ def test_the_print_never_covers_the_players_own_arm():
     f, p = _frame_and_person(arm_across=True)
     from app.generic.synth.people import arm_mask
     arms = arm_mask(p, (400, 400), 0.2 * 120)
+    f[arms & p.mask] = (190, 140, 110)                          # a bare forearm, not shirt-coloured
     r = _render([p], f)
+    assert not np.array_equal(r.frame[p.mask & ~arms], f[p.mask & ~arms])   # a print was drawn
     assert np.array_equal(r.frame[arms & p.mask], f[arms & p.mask])
     assert r.ignore[arms & p.mask].all()                        # the arm may carry a real logo
 
