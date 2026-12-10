@@ -1,7 +1,8 @@
 # training
 
 Train the sponsor-logo detector (YOLO26 here; RF-DETR via
-`train_colab_rfdetr.ipynb`), plus dataset tools (`merge_home_away.py`,
+`train_colab_rfdetr.ipynb`; RF-DETR on synthetic frames only via
+`train_colab_synth_rfdetr.ipynb`), plus dataset tools (`merge_home_away.py`,
 `resplit_data.py`).
 
 Datasets and runs are **not** in git. All paths come from `_paths.py`:
@@ -23,6 +24,17 @@ python train.py                        # yolo26m @ imgsz 1280
 ```
 
 On Windows you can use `train.bat ...` instead of `python train.py ...`.
+
+## Train chỉ trên dữ liệu synthetic (Colab T4)
+
+`train_colab_synth_rfdetr.ipynb` train RF-DETR Small 896 trên frame synthetic (docs/design/16), rồi đo trên tập Roboflow thật, gộp mọi brand thành lớp `logo`: AP và recall theo cỡ logo. Tập synthetic sinh trên Mac (từ `backend/`):
+
+```
+python scripts/synth_frames.py --every-sec 0.5 --renders 6 --workers 6 --out <DATA_ROOT>/datasets/synth_train_2026-12-10
+python scripts/synth_export_rfdetr.py --src <DATA_ROOT>/datasets/synth_train_2026-12-10 --valid clipG --zip
+```
+
+Upload file zip lên Drive (`MyDrive/bradford_synth/`) rồi chạy notebook. Notebook chạy được cả trong VS Code (extension Google Colab), nhưng code vẫn chạy trên máy Colab: dữ liệu phải nằm trên Drive hoặc ở một link tải được.
 
 ## prepare_data.py
 

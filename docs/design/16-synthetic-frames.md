@@ -20,6 +20,9 @@
 | Thống kê độ thật (không nhãn) | `backend/app/generic/synth/realism.py` |
 | Test cơ chế | `backend/tests/test_generic_frame_render.py` |
 | CLI | `backend/scripts/synth_frames.py` → `DATA_ROOT/datasets/synth_frames_2026-12-09/` (`images/`, `ignore/*.png`, `annotations.json` COCO, `review/`, `summary.json`) |
+| Sinh hàng loạt: mỗi lần vẽ một frame là một job có seed riêng; chạy trong nhiều tiến trình, detector người ở tiến trình chính | `backend/app/generic/synth/jobs.py` (`--renders`, `--workers` của `synth_frames.py`) |
+| Tập synthetic → tập train RF-DETR: làm mờ vùng ignore, chỉ giữ positive, chia train/valid theo video | `backend/app/generic/synth/train_export.py`, CLI `backend/scripts/synth_export_rfdetr.py`, test `backend/tests/test_generic_train_export.py` |
+| Train thử trên Colab T4 và đo trên ảnh thật | `training/train_colab_synth_rfdetr.ipynb` |
 | Tham số | `GENERIC_SYNTH_*` trong `backend/.env.example` (nhóm "frames") |
 | Script đo của review 06 → 07 | `bradford_bulls_research/notes/2026-12-09_review-07-scripts/` |
 
@@ -90,7 +93,11 @@ Một detector học bất cứ dấu hiệu nào tách được positive khỏi
 | Ignore (mask, `iscrowd=1` + RLE, và `ignore/*.png`) | Người không dùng được (§2 bước 2) hoặc thấy mà không ghép được. Trên người đã dùng: tay, hai bên ngoài thân, dưới hông (logo thật còn ở đó). Bản in giả dưới ngưỡng positive. Chỗ logo thật đã xoá mà không có logo mới đè lên (có thể còn bóng). |
 | Nền | Mọi thứ còn lại: phần thân đã dùng, sọc, số áo, vết xoá giả. Mask ignore không bao giờ phủ lên positive hay phần còn lại của thân đã dùng, nên FP ở đó vẫn bị phạt. |
 
-Trainer phải bỏ loss của dự đoán chưa ghép GT có tâm nằm trong mask ignore, chứ không coi đó là nền. Chưa có trainer làm việc này (bước 2).
+Trainer phải bỏ loss của dự đoán chưa ghép GT có tâm nằm trong mask ignore, chứ không coi đó là nền.
+
+RF-DETR 1.11 bỏ mọi annotation `iscrowd=1` trước khi tính loss (`rfdetr/datasets/coco.py`, `ConvertCoco`). Nếu để nguyên, vùng ignore sẽ thành nền. Nhưng vùng đó chứa logo thật chưa xoá hoặc chưa gán nhãn (người không dùng được, tay, dưới hông), nên detector sẽ học cách **bỏ qua logo thật**. Vì vậy, khi xuất sang tập train (`train_export.py`), pixel trong mask ignore được làm mờ Gaussian (σ = 0,01 × cạnh dài frame, ≈ 13 px ở 1280) và viền mask được làm mềm. Sau đó không còn nét logo nào trong vùng ignore, còn bố cục và màu vẫn giữ.
+
+Cái giá: vùng mờ là một dấu vết không có trên frame thật. Detector có thể học "mờ thì là nền". Điều này vô hại khi dự đoán trên frame thật, nhưng phần nền ở các vùng đó không được học. Thay bằng trainer có ignore thật (bỏ loss theo mask) là việc sau. Test: `test_generic_train_export.py`.
 
 ## 4. Đầu ra hiện tại [ĐO-DA]
 
@@ -175,7 +182,7 @@ Sau mỗi lần chạy, agent `synth-visual-reviewer` (`.claude/agents/`) đọc
 
 ## 6. Phạm vi: chưa kiểm
 
-- **Chưa train, chưa có tập đánh giá có nhãn.** Bộ nhãn cũ (584 ảnh, 1.903 box, chỉ logo Bradford áo nhà) nằm trên máy Windows. Chạy các nhóm so sánh của review 05 (chỉ thật, dán phẳng, giả đầy đủ, giả rồi fine-tune), chốt trước khi chạy.
+- **Chưa train.** Đã có notebook train thử: `training/train_colab_synth_rfdetr.ipynb`, RF-DETR Small 896, chỉ dữ liệu synthetic, đo trên tập Roboflow thật M01–M08. Notebook chưa chạy trên T4. Định dạng dữ liệu và vòng train → checkpoint → predict → đo đã chạy thử trên Mac (CPU, 12 ảnh, 1 epoch, 2026-12-10). Tập Roboflow dùng chính 16 brand của Bradford, nên đây là phép đo **chuyển từ giả sang thật với brand đã biết** (trường hợp onboarding một CLB có sẵn logo), chưa phải với brand chưa thấy. Bộ nhãn cũ (584 ảnh, 1.903 box, chỉ logo Bradford áo nhà) nằm trên máy Windows. Chạy các nhóm so sánh của review 05 (chỉ thật, dán phẳng, giả đầy đủ, giả rồi fine-tune), chốt trước khi chạy.
 - **Mọi ngưỡng ở §2–§3 là [SL]**, chỉnh trên 5 clip chẩn đoán. Riêng ngưỡng "bản in > 40 % thân" đã xem phân bố. Lúc đầu đặt 0,3 (p90 0,25, loại 4/50 thân), khi số áo còn bị bỏ sót. Từ khi số áo được nhận là bản in, 14 % lưng vượt 0,3 và 5 % vượt 0,4; mặt trước tối đa 0,27 [ĐO-DA, 48 thân, `print_share.py`]. Các ngưỡng khác chưa có phân tích độ nhạy.
 - **Màu mực tham chiếu lẫn màu viền áo.** Ở H, các mảng chevron đỏ và hổ phách bị tay hoặc mép cắt nên không chạy từ mép tới mép áo, và bị coi là bản in. Vì vậy một phần logo được vẽ bằng màu viền áo. Chưa có cách không cần nhãn để tách chúng khỏi mực của nhà tài trợ.
 - **Độ đậm nét** đã sửa phần lấy mẫu điểm (§2 bước 6). Chưa chỉnh theo độ đậm của bản in thật trong video. `stroke_stats` trên crop nhỏ hơn 16 px không tin được.
@@ -190,4 +197,4 @@ Sau mỗi lần chạy, agent `synth-visual-reviewer` (`.claude/agents/`) đọc
 1. Hạ khoảng cách bản in giả/thật: màu mực theo kit (lấy từ bản in thật vừa xoá trên cùng áo), nét mảnh hơn, mực nhạt do nén. Đo lại bằng `rerender.py` (mục tiêu: RF-DETR cũ nhận lại ≥ 30/39 ở conf 0,5) và `sharp_clip.py`.
 2. Lấy bộ nhãn từ máy Windows, chốt quy ước §3 với người gán nhãn, dựng tập đánh giá trên trận held-out.
 3. Đo giới hạn độ phân giải trước khi train: chạy model trên crop theo từng cầu thủ so với cả frame (review 05).
-4. Train 4 nhóm so sánh (máy GPU, thư mục riêng), mỗi nhóm ít nhất 2 seed, đo recall theo cỡ, theo slot và theo mức che.
+4. Train 4 nhóm so sánh (máy GPU, thư mục riêng), mỗi nhóm ít nhất 2 seed, đo recall theo cỡ, theo slot và theo mức che. Bước đầu là nhóm "giả đầy đủ", dùng `training/train_colab_synth_rfdetr.ipynb`.

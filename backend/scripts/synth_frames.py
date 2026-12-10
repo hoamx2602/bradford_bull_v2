@@ -17,6 +17,7 @@ the visual reviewer reads), and OUT/summary.json. No model is trained here.
 Usage (from backend/):
     python scripts/synth_frames.py                       # clips A D E G H, a frame every 2 s
     python scripts/synth_frames.py --every-sec 1 --max-frames 40
+    python scripts/synth_frames.py --every-sec 0.5 --renders 6 --workers 6 --out ...   # a training set
 """
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ from app.config import DATA_ROOT, REGISTRY_DIR, REPO_ROOT, get_settings, resolve
 from app.generic import gallery as G  # noqa: E402
 from app.generic.registry import load_registry  # noqa: E402
 from app.generic.registry.validator import image_problem  # noqa: E402
-from app.generic.synth import coco, compare, degrade, frame_render, people, realism  # noqa: E402
+from app.generic.synth import coco, compare, jobs, people, realism  # noqa: E402
 from app.generic.synth import profile as R  # noqa: E402
 
 # The diagnosis clips (design/14). Clips C and F stay out: held back for evaluation.
@@ -106,6 +107,9 @@ def main() -> int:
     ap.add_argument("--real", type=Path, default=DATA_ROOT / "results" / "e0_2026-12-09",
                     help="E0 folder with crops/ (real crops for the realism check)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--renders", type=int, default=1,
+                    help="renders per sampled frame, each with its own draws (layout, inks, chain)")
+    ap.add_argument("--workers", type=int, default=0, help="render processes; 0 = in this process")
     ap.add_argument("--no-profile", action="store_true",
                     help="settings ranges instead of each video's render profile (design/16 §2.8)")
     args = ap.parse_args()
@@ -127,7 +131,6 @@ def main() -> int:
     seg = YOLO(resolve_weights(s.generic_synth_frame_seg_model))
     pose = YOLO(resolve_weights(s.generic_synth_frame_pose_model))
     dev = pick_device()
-    rng = np.random.default_rng(args.seed)
 
     (args.out / "images").mkdir(parents=True, exist_ok=True)
     (args.out / "review").mkdir(exist_ok=True)
@@ -138,67 +141,97 @@ def main() -> int:
     ignore_share = []
     detect = lambda bgr: people.detect_people(bgr, seg, pose, dev, s.generic_synth_frame_imgsz,  # noqa: E731
                                               s.generic_synth_frame_conf, s.generic_synth_frame_ignore_conf)
-    profiles, drawn = {}, {}
+    profiles, drawn = {}, {v.name: [] for v in args.videos}
     for video in args.videos:
-        prof = None
-        if not args.no_profile:
-            path = args.out / "profiles" / f"{video.stem}.json"
-            prof = R.Profile.load(path) if path.exists() else R.build(
-                video, frames(video, s.generic_synth_profile_every_sec), detect, s)
-            prof.save(path)
-            profiles[video.name] = prof
-            print(f"  profile {video.name}: crf {prof.crf}, {len(prof.prints)} real prints on {prof.shirts} shirts")
-        drawn[video.name] = []
-        for fno, bgr in frames(video, args.every_sec):
-            if args.max_frames and len(images) >= args.max_frames:
-                break
-            ppl, extra = detect(bgr)
-            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-            r = frame_render.render_frame(rgb, ppl, extra, pack, slots, args.kit, logos, rng, s, prof)
-            out, info = degrade.broadcast(r.frame, rng, s, prof.crf if prof else None)
-            n_faint = sum(lb.kind == "logo" for lb in r.labels)
-            r = frame_render.demote_faint(r, out, s.generic_synth_min_print_contrast)   # contrast after the chain
-            labels = [lb for lb in r.labels if lb.kind == "logo"]
-            faint += n_faint - len(labels)
-            weak += len(r.labels) - len(labels)
-            drawn[video.name] += [(min(lb.box[2] - lb.box[0], lb.box[3] - lb.box[1]), lb.contrast) for lb in labels]
-            chains[info["codec"]] += 1
+        if args.no_profile:
+            break
+        path = args.out / "profiles" / f"{video.stem}.json"
+        prof = R.Profile.load(path) if path.exists() else R.build(
+            video, frames(video, s.generic_synth_profile_every_sec), detect, s)
+        prof.save(path)
+        profiles[video.name] = prof
+        print(f"  profile {video.name}: crf {prof.crf}, {len(prof.prints)} real prints on {prof.shirts} shirts")
+
+    def todo():
+        """Jobs, detected lazily (the detector stays in this process)."""
+        n = 0
+        for video in args.videos:
             tag = video.stem.split("_")[0]
-            name = f"{tag}_{fno:05d}.jpg"
-            for box in r.erased[:3]:                      # a few erased prints per frame, before / after
-                erase_pairs.append((cut(rgb, box, 0.3), cut(out, box, 0.3), tag))
-            Image.fromarray(out).save(args.out / "images" / name, quality=95)
-            Image.fromarray(r.ignore.astype(np.uint8) * 255).save(args.out / "ignore" / name.replace(".jpg", ".png"))
-            ignore_share.append(float(r.ignore.mean()))
-            iid = len(images) + 1
-            h, w = out.shape[:2]
-            images.append({"id": iid, "file_name": name, "width": w, "height": h, "video": video.name,
-                           "frame": fno, "people": len(ppl), "unused_persons": len(extra), "chain": info})
-            for ig in coco.ignore_annotations(r.ignore):
-                anns.append({"id": len(anns) + 1, "image_id": iid, "category_id": 1, **ig})
-            for lb in labels:
-                x0, y0, x1, y1 = lb.box
-                anns.append({"id": len(anns) + 1, "image_id": iid, "category_id": 1,
-                             "bbox": [x0, y0, x1 - x0, y1 - y0], "area": (x1 - x0) * (y1 - y0),
-                             "iscrowd": 0, "brand": lb.brand, "slot": lb.slot,
-                             "visible": round(lb.visible, 3), "ink": round(lb.ink, 1),
-                             "contrast": lb.contrast, "blur": round(lb.blur, 2), "inkSource": lb.ink_source})
-                short = min(x1 - x0, y1 - y0)
-                sizes.append(short)
-                sizes_in.append(short * s.generic_synth_model_input_px / max(w, h))
-                visible.append(lb.visible)
-                slots_seen[lb.slot] += 1
-                c = cut(out, lb.box, 0.1)
-                if min(c.shape[:2]) >= 6:
-                    crops.append((short, c))
-                    syn_crops.append(compare.Crop(c, short, lb.brand, tag, cut(out, lb.box, 1.0)))
-            if len(images) <= 8:
-                review(out, labels, r.ignore).save(args.out / "review" / f"frame_{name}", quality=90)
-            print(f"  {name}: {len(ppl)} people (+{len(extra)} unused), {len(labels)} logos, "
-                  f"ignore {100 * r.ignore.mean():.1f} % of the frame")
+            for fno, bgr in frames(video, args.every_sec):
+                if args.max_frames and n >= args.max_frames:
+                    return
+                n += 1
+                ppl, extra = detect(bgr)
+                rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+                for k in range(args.renders):
+                    name = f"{tag}_{fno:05d}" + (f"_r{k}" if args.renders > 1 else "") + ".jpg"
+                    yield jobs.Job(name, video.name, fno, rgb, ppl, extra,
+                                   jobs.job_seed(args.seed, video.name, fno, k))
+
+    def collect(job: jobs.Job, d: jobs.Done) -> None:
+        nonlocal weak, faint
+        out, labels, tag = d.image, d.labels, d.name.split("_")[0]
+        weak += d.weak
+        faint += d.faint
+        drawn[d.video] += d.drawn
+        chains[d.chain["codec"]] += 1
+        for box in d.erased[:3]:                      # a few erased prints per frame, before / after
+            erase_pairs.append((cut(job.rgb, box, 0.3), cut(out, box, 0.3), tag))
+        Image.fromarray(out).save(args.out / "images" / d.name, quality=95)
+        Image.fromarray(d.ignore.astype(np.uint8) * 255).save(args.out / "ignore" / d.name.replace(".jpg", ".png"))
+        ignore_share.append(float(d.ignore.mean()))
+        iid = len(images) + 1
+        h, w = out.shape[:2]
+        images.append({"id": iid, "file_name": d.name, "width": w, "height": h, "video": d.video,
+                       "frame": d.frame, "people": len(job.people), "unused_persons": len(job.extra),
+                       "chain": d.chain})
+        for ig in coco.ignore_annotations(d.ignore):
+            anns.append({"id": len(anns) + 1, "image_id": iid, "category_id": 1, **ig})
+        for lb in labels:
+            x0, y0, x1, y1 = lb.box
+            anns.append({"id": len(anns) + 1, "image_id": iid, "category_id": 1,
+                         "bbox": [x0, y0, x1 - x0, y1 - y0], "area": (x1 - x0) * (y1 - y0),
+                         "iscrowd": 0, "brand": lb.brand, "slot": lb.slot,
+                         "visible": round(lb.visible, 3), "ink": round(lb.ink, 1),
+                         "contrast": lb.contrast, "blur": round(lb.blur, 2), "inkSource": lb.ink_source})
+            short = min(x1 - x0, y1 - y0)
+            sizes.append(short)
+            sizes_in.append(short * s.generic_synth_model_input_px / max(w, h))
+            visible.append(lb.visible)
+            slots_seen[lb.slot] += 1
+            c = cut(out, lb.box, 0.1)
+            if min(c.shape[:2]) >= 6:
+                crops.append((short, c))
+                syn_crops.append(compare.Crop(c, short, lb.brand, tag, cut(out, lb.box, 1.0)))
+        if len(images) <= 8:
+            review(out, labels, d.ignore).save(args.out / "review" / f"frame_{d.name}", quality=90)
+        print(f"  {d.name}: {len(job.people)} people (+{len(job.extra)} unused), {len(labels)} logos, "
+              f"ignore {100 * d.ignore.mean():.1f} % of the frame", flush=True)
+
+    ctx = (pack, slots, args.kit, logos, s, profiles)
+    if args.workers <= 0:
+        jobs.init(*ctx)
+        for job in todo():
+            collect(job, jobs.run(job))
+    else:
+        import multiprocessing as mp
+        from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+
+        with ProcessPoolExecutor(args.workers, mp_context=mp.get_context("spawn"),
+                                 initializer=jobs.init, initargs=(*ctx, True)) as pool:
+            pending = {}
+            for job in todo():
+                pending[pool.submit(jobs.run, job)] = job
+                while len(pending) >= 2 * args.workers:   # bounded: frames and masks are large
+                    done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                    for f in done:
+                        collect(pending.pop(f), f.result())
+            for f in list(pending):
+                collect(pending.pop(f), f.result())
     (args.out / "annotations.json").write_text(json.dumps(
         {"images": images, "annotations": anns, "categories": [{"id": 1, "name": "logo"}],
-         "info": {"design": "docs/design/16", "club": args.club, "kit": args.kit, "seed": args.seed}}))
+         "info": {"design": "docs/design/16", "club": args.club, "kit": args.kit, "seed": args.seed,
+                  "renders": args.renders}}))
     real_c = real_crops(args.real, CLIPS)
     real = [(c.short_px, c.image) for c in real_c]
     cmp_dir = args.out / "review" / "compare"
@@ -220,7 +253,7 @@ def main() -> int:
         "visible": pct(visible), "slots": dict(slots_seen), "chains": dict(chains),
         "realism": {"synthetic": realism.by_size(crops), "real": realism.by_size(real),
                     "note": "medians per logo short side, low-saturation shirts only (realism.by_size)"},
-        "videos": [v.name for v in args.videos], "everySec": args.every_sec,
+        "videos": [v.name for v in args.videos], "everySec": args.every_sec, "renders": args.renders,
         "profiles": {name: {"crf": p.crf, "realPrints": len(p.prints), "shirts": p.shirts, "frames": p.frames,
                             "contrast": {"real": R.contrast_by_size([(q.short_px, q.contrast) for q in p.prints]),
                                          "drawnAfterChain": R.contrast_by_size(drawn[name])}}
