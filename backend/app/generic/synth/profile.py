@@ -38,6 +38,8 @@ class PrintStat:
     ink: tuple[int, int, int]
     contrast: float          # CIELAB distance ink core vs fabric ring
     short_px: float
+    fill: float = 1.0        # stroke pixels / filled print outline
+    weight: float = 1.0      # stroke width / short side of the print
 
 
 @dataclass
@@ -59,8 +61,7 @@ class Profile:
     @classmethod
     def load(cls, path: Path) -> Profile:
         d = json.loads(path.read_text())
-        d["prints"] = [PrintStat(tuple(p["base"]), tuple(p["ink"]), p["contrast"], p["short_px"])
-                       for p in d["prints"]]
+        d["prints"] = [PrintStat(**(p | {"base": tuple(p["base"]), "ink": tuple(p["ink"])})) for p in d["prints"]]
         return cls(**d)
 
 
@@ -72,6 +73,58 @@ def _lab(rgb: np.ndarray) -> np.ndarray:
     lab = lab.astype(np.float32)
     lab[:, 0] *= 100 / 255
     return lab
+
+
+def rgb_from_lab(lab: np.ndarray) -> np.ndarray:
+    """Inverse of `_lab`: (N, 3) CIELAB (L 0-100) -> uint8 RGB."""
+    import cv2
+
+    q = np.asarray(lab, np.float32).reshape(-1, 3).copy()
+    q[:, 0] *= 255 / 100
+    q = np.clip(np.round(q), 0, 255).astype(np.uint8)
+    return cv2.cvtColor(q.reshape(-1, 1, 3), cv2.COLOR_LAB2RGB).reshape(-1, 3)
+
+
+def push_lightness(ink: tuple[int, int, int], base: tuple[int, int, int], k: float) -> tuple[int, int, int]:
+    """`ink` moved `k` times as far from `base` in lightness only (its hue and
+    chroma kept): a print that reads weaker gets darker or lighter, never a
+    new, more saturated colour (review 08: pushing all of RGB turned navy into
+    black and trim red into a red no kit shows)."""
+    i, b = _lab(np.array([ink]))[0], _lab(np.array([base]))[0]
+    i[0] = np.clip(b[0] + (i[0] - b[0]) * k, 0, 100)
+    return tuple(int(v) for v in rgb_from_lab(i[None])[0])  # type: ignore[return-value]
+
+
+def shape_of(strokes: np.ndarray, group: np.ndarray) -> tuple[float, float]:
+    """(fill, weight) of a print: stroke pixels / its filled outline, and
+    stroke width (twice the median distance to the background along the
+    stroke skeleton) / the outline's short side."""
+    import cv2
+    from skimage.morphology import skeletonize
+
+    ys, xs = np.nonzero(group)
+    if not len(ys) or not strokes.any():
+        return 1.0, 1.0
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    st = strokes[y0:y1, x0:x1]
+    fill = float(st.sum() / group[y0:y1, x0:x1].sum())
+    sk = skeletonize(st)
+    if not sk.any():
+        return fill, 1.0
+    dt = cv2.distanceTransform(np.pad(st, 1).astype(np.uint8), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    return fill, float(2 * np.median(dt[sk]) / min(y1 - y0, x1 - x0))
+
+
+def neutral(q: PrintStat, max_chroma: float) -> bool:
+    """A real print whose ink, as seen, has CIELAB chroma <= `max_chroma`
+    (navy, charcoal, white). Coloured patches on a shirt cannot be told apart
+    label-free: a sponsor's red ink or a piece of red kit trim cut off by an
+    arm, a fold or a highlight of an amber shirt (review 08: on white kits 44 %
+    of the reference inks were trim red, on amber kits 83 % shades of the
+    fabric; a shape test did not separate them). The video's neutral inks are
+    the reliable part; coloured inks come from the logo's own artwork."""
+    lab = _lab(np.array([q.ink]))[0]
+    return float(np.hypot(lab[1] - 128, lab[2] - 128)) <= max_chroma
 
 
 def print_contrast(frame: np.ndarray, strokes: np.ndarray, region: np.ndarray,
@@ -108,8 +161,10 @@ def measure_prints(frame: np.ndarray, shirts) -> list[PrintStat]:
             if got is None:
                 continue
             ys, xs = np.nonzero(pm)
+            fill, weight = shape_of(strokes, pm)
             out.append(PrintStat(sh.base, got[1], round(got[0], 2),
-                                 float(min(ys.max() - ys.min() + 1, xs.max() - xs.min() + 1))))
+                                 float(min(ys.max() - ys.min() + 1, xs.max() - xs.min() + 1)),
+                                 round(fill, 3), round(weight, 3)))
     return out
 
 
@@ -122,29 +177,35 @@ def _near_base(p: Profile, base: tuple[int, int, int], max_dist: float) -> list[
 
 
 def ink_for(p: Profile | None, base: tuple[int, int, int], rng: np.random.Generator,
-            max_dist: float, min_contrast: float, min_px: float) -> tuple[int, int, int] | None:
+            max_dist: float, min_contrast: float, min_px: float,
+            max_chroma: float = 255.0) -> tuple[int, int, int] | None:
     """An ink colour this video's real prints show on shirts of `base` colour
     (sampled, so a kit's two or three inks keep their shares), or None. Only
-    prints at least `min_px` across: smaller "prints" are mostly folds,
-    shadows and stripe edges, not logos (review 07)."""
+    prints at least `min_px` across (smaller "prints" are mostly folds,
+    shadows and stripe edges: review 07) and `neutral` (review 08)."""
     if p is None:
         return None
-    cands = [q.ink for q in _near_base(p, base, max_dist) if q.contrast >= min_contrast and q.short_px >= min_px]
+    cands = [q.ink for q in _near_base(p, base, max_dist)
+             if q.contrast >= min_contrast and q.short_px >= min_px and neutral(q, max_chroma)]
     return cands[int(rng.integers(len(cands)))] if cands else None
 
 
 def contrast_for(p: Profile | None, base: tuple[int, int, int], short_px: float,
-                 rng: np.random.Generator, max_dist: float, min_px: float) -> float | None:
+                 rng: np.random.Generator, max_dist: float, min_px: float,
+                 max_chroma: float = 255.0, weight: float | None = None) -> float | None:
     """A contrast this video's real prints of about this size (x0.5-2, and at
     least `min_px` across, as in `ink_for`) show on shirts of `base` colour,
-    or None."""
+    or None. With `weight` (the drawn mark's stroke weight), prints of about
+    that weight (x0.6-1.6) are preferred: thin lettering reads fainter than
+    bold lettering of the same size (review 08: real top_notch 22 Lab, klg 36)."""
     if p is None:
         return None
-    near = [q for q in _near_base(p, base, max_dist) if q.short_px >= min_px]
+    near = [q for q in _near_base(p, base, max_dist) if q.short_px >= min_px and neutral(q, max_chroma)]
     ref = max(short_px, min_px)
-    sized = [q.contrast for q in near if 0.5 * ref <= q.short_px <= 2 * ref]
-    pool = sized or [q.contrast for q in near]
-    return float(pool[int(rng.integers(len(pool)))]) if pool else None
+    sized = [q for q in near if 0.5 * ref <= q.short_px <= 2 * ref] or near
+    if weight is not None:
+        sized = [q for q in sized if 0.6 * weight <= q.weight <= 1.6 * weight] or sized
+    return float(sized[int(rng.integers(len(sized)))].contrast) if sized else None
 
 
 # ---- compression -------------------------------------------------------------------------

@@ -212,21 +212,50 @@ def warp_print(sp: SlotPrint, art: Image.Image, m: np.ndarray, shape: tuple[int,
     return _warp(_stack(bent, s.shade), uv_to_px(m, uv), shape, settings.generic_synth_print_oversample)
 
 
-def blend(region: np.ndarray, wp: Warped, draw: np.ndarray, light: np.ndarray, blur: float) -> np.ndarray:
+def chroma_420(rgb: np.ndarray) -> np.ndarray:
+    """`rgb` with its colour (YCrCb chroma) halved in resolution and scaled
+    back, luma untouched: what one 4:2:0 encode does to colour edges."""
+    import cv2
+
+    h, w = rgb.shape[:2]
+    if min(h, w) < 2:
+        return rgb
+    ycc = cv2.cvtColor(np.ascontiguousarray(rgb), cv2.COLOR_RGB2YCrCb)
+    small = cv2.resize(ycc[..., 1:], ((w + 1) // 2, (h + 1) // 2), interpolation=cv2.INTER_AREA)
+    ycc[..., 1:] = cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
+    return cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB)
+
+
+def blend(region: np.ndarray, wp: Warped, draw: np.ndarray, light: np.ndarray, blur: float,
+          chroma: bool = True) -> np.ndarray:
     """`region` (the frame cut to wp.box) with the print drawn on `draw`
     pixels (same cut), lit by `light`, after a Gaussian blur of `blur` px.
-    Returns the new region; the input is not changed."""
+    Returns the new region; the input is not changed.
+
+    The edge of `draw` (an arm or another player in front, a skin pixel) is
+    blurred with the print: the optics that blur the print blur where it is
+    cut off, too (review 08: hard cut-offs and pin holes). With `chroma`, the
+    print's colour goes through one 4:2:0 resampling: real footage reached us
+    through the broadcaster's encode, so its colour edges are softer than its
+    lightness edges, while a print drawn in full RGB keeps them sharp (review
+    08: colour/lightness edge slope 0.72-0.82 drawn vs 0.57-0.67 real)."""
     import cv2
 
     w = wp.stack
+    cover = draw.astype(np.float32)
     if blur > 0.05:
         w = cv2.GaussianBlur(w, (0, 0), blur)
+        cover = cv2.GaussianBlur(cover, (0, 0), blur)
     alpha = np.clip(w[..., 3] / 255.0, 0, 1)
     sh = np.where(alpha > 1e-3, w[..., 4] / np.maximum(w[..., 3], 1e-3), 1.0)
     ink = np.where(alpha[..., None] > 1e-3, w[..., :3] / np.maximum(alpha[..., None], 1e-3), 0.0)
-    drawn = (alpha * draw)[..., None]
+    drawn = (alpha * cover)[..., None]
     lit = ink * (light * sh)[..., None]
-    return np.clip(region.astype(np.float32) * (1 - drawn) + lit * drawn, 0, 255).astype(region.dtype)
+    out = np.clip(region.astype(np.float32) * (1 - drawn) + lit * drawn, 0, 255).astype(region.dtype)
+    if chroma:
+        near = cv2.dilate((drawn[..., 0] > 0.01).astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+        out[near] = chroma_420(out)[near]
+    return out
 
 
 def match_blur(region: np.ndarray, wp: Warped, draw: np.ndarray, light: np.ndarray,

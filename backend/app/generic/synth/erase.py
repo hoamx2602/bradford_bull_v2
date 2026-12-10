@@ -198,8 +198,12 @@ def print_components(region: np.ndarray, fabric: np.ndarray, uv_of: np.ndarray,
 
 
 def sharpness(frame: np.ndarray, mask: np.ndarray, pad: int = 2) -> float | None:
-    """Mean |Laplacian| / grey std over the box of `mask` (native scale): how
-    crisp a print is where it stands. None for pieces too small to measure."""
+    """Mean |Laplacian| / grey std over the box of `mask` (native scale), after
+    a 3x3 median: how crisp a print is where it stands. None for pieces too
+    small to measure. The median removes pixel grain but keeps edges: grain
+    raises the Laplacian, so a print measured on grainier fabric than the
+    real one (an erased, re-grained patch) would read sharper and be given
+    more blur (review 08: 1.5-3.4 px chosen instead of 1.1)."""
     import cv2
 
     ys, xs = np.nonzero(mask)
@@ -207,7 +211,8 @@ def sharpness(frame: np.ndarray, mask: np.ndarray, pad: int = 2) -> float | None
         return None
     y0, y1 = max(0, ys.min() - pad), ys.max() + pad + 1
     x0, x1 = max(0, xs.min() - pad), xs.max() + pad + 1
-    g = cv2.cvtColor(np.ascontiguousarray(frame[y0:y1, x0:x1]), cv2.COLOR_RGB2GRAY).astype(np.float32)
+    g = cv2.medianBlur(cv2.cvtColor(np.ascontiguousarray(frame[y0:y1, x0:x1]), cv2.COLOR_RGB2GRAY), 3)
+    g = g.astype(np.float32)
     if min(g.shape) < 4 or g.std() < 1.0:
         return None
     return float(np.abs(cv2.Laplacian(g, cv2.CV_32F)).mean() / g.std())
@@ -225,7 +230,14 @@ def erase(frame: np.ndarray, mask: np.ndarray, fabric: np.ndarray, rng: np.rando
     k = 2 * grow_px + 1
     hole = cv2.dilate(mask.astype(np.uint8), np.ones((k, k), np.uint8))
     filled = cv2.inpaint(np.ascontiguousarray(frame), hole, 3, cv2.INPAINT_TELEA).astype(np.float32)
-    filled += fabric_grain(frame, fabric, rng)[..., None]
+    # the grain level of the fabric right around the hole (review 08: the whole
+    # torso, folds and stripe edges included, gave 2x the grain real prints sit
+    # in). The ring starts past the high-pass reach (3 sigma) of the hole's edge.
+    gap, width = 5, max(4, 2 * grow_px)
+    near = cv2.dilate(hole, np.ones((2 * gap + 1, 2 * gap + 1), np.uint8)).astype(bool)
+    far = cv2.dilate(hole, np.ones((2 * (gap + width) + 1,) * 2, np.uint8)).astype(bool)
+    ring = far & ~near & fabric
+    filled += fabric_grain(frame, ring if ring.sum() > 30 else fabric, rng)[..., None]
     a = cv2.GaussianBlur(hole.astype(np.float32), (0, 0), feather_px)[..., None]
     frame[:] = np.clip(frame * (1 - a) + filled * a, 0, 255).astype(frame.dtype)
 

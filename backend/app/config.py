@@ -492,6 +492,8 @@ class Settings(BaseSettings):
     generic_synth_min_fabric_share: float = Field(default=0.45, ge=0, le=1)
     # A torso closer than this (CIELAB) to the wearer's own skin (face, forearms) is bare.
     generic_synth_skin_dist: float = Field(default=12.0, ge=0)
+    # Skin cut out of a shirt only in patches at least this wide (x shoulder width).
+    generic_synth_skin_open: float = Field(default=0.02, ge=0, le=0.2)
     generic_synth_stripe_span: float = Field(default=0.25, gt=0)
     # Stripes are thicker than print lettering: non-fabric bands surviving an
     # opening this wide (x shoulder width) are stripe candidates. Erased prints
@@ -529,6 +531,9 @@ class Settings(BaseSettings):
     generic_synth_model_input_px: int = Field(default=896, ge=64)
     generic_synth_min_box_input_px: float = Field(default=10.0, ge=1)
     generic_synth_min_ink_contrast: float = Field(default=25.0, ge=0)
+    # After the broadcast chain a positive must still read at least this
+    # strongly (CIELAB, print core vs fabric ring); fainter ones become ignore.
+    generic_synth_min_print_contrast: float = Field(default=15.0, ge=0)
     # Optical blur of the drawn prints (frame px, range) where no real print of
     # the player or the frame gives a sharpness to match (design/16 §2).
     generic_synth_print_blur_px: list[float] = [1.0, 2.0]
@@ -556,8 +561,13 @@ class Settings(BaseSettings):
     # not used as ink or contrast references.
     generic_synth_profile_min_px: float = Field(default=16.0, ge=1)
     # A real ink measured as seen is pushed at most this many times farther from
-    # the shirt colour when the drawn print reads weaker than the real ones.
-    generic_synth_profile_max_reink: float = Field(default=6.0, ge=1)
+    # the shirt colour (in lightness) when the drawn print reads weaker than the
+    # real ones: about what the generator's second blur takes away.
+    generic_synth_profile_max_reink: float = Field(default=1.5, ge=1)
+    # Real prints are ink / contrast references only when their ink, as seen,
+    # is near-neutral (CIELAB chroma): coloured patches may be kit trim or
+    # fabric shades (review 08). Coloured inks come from the logo artwork.
+    generic_synth_profile_max_ink_chroma: float = Field(default=20.0, ge=0)
     # Per-match normalisation of brand scores (z-score per brand over the crops
     # of one match) against "hub" brands; matches with fewer crops are left raw.
     # 0 = off. Off by default: E0 2026-12-09 gave +7 pts on SigLIP v1 and -3 pts

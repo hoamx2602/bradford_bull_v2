@@ -13,7 +13,7 @@ from app.generic.synth import frame_render as F
 from app.generic.synth import profile as R
 from test_generic_frame_render import SHIRT, _frame_and_person, _logo, _pack, _settings
 
-NAVY = (30, 40, 90)
+NAVY = (62, 66, 92)              # a navy print as a broadcast shows it (Lab chroma ~17)
 
 
 def _printed_shirt(ink=NAVY):
@@ -46,7 +46,9 @@ def test_measure_prints_finds_the_ink_on_its_shirt():
 
 
 def _profile(*prints):
-    return R.Profile("v.mp4", prints=[R.PrintStat(*q) for q in prints])
+    """Real prints as (base, ink, contrast, short px[, fill, weight]); lettering-like by default."""
+    return R.Profile("v.mp4", prints=[R.PrintStat(*q) if len(q) > 4 else R.PrintStat(*q, 0.5, 0.15)
+                                      for q in prints])
 
 
 def test_ink_comes_from_shirts_of_the_same_colour_and_is_none_elsewhere():
@@ -117,18 +119,54 @@ def test_broadcast_uses_the_videos_crf_and_its_own_resolution():
     assert info["crf"] == 31 and info["scale"] == 1.0 and info["source"] == "profile"
 
 
-def test_a_print_weaker_than_the_videos_real_ones_is_inked_stronger():
+def test_a_print_weaker_than_the_videos_real_ones_is_inked_stronger_within_a_bound():
     f, p = _frame_and_person()
     pack, slots = _pack()
     word = Image.new("RGBA", (160, 50), (0, 0, 0, 0))
     ImageDraw.Draw(word).text((4, 4), "ACME", fill=(200, 20, 20, 255), font=ImageFont.load_default(size=40))
     logos = {"acme": [word], "collar": [_logo()]}
-    s = _settings(generic_synth_profile_ink_share=1.0, generic_synth_min_ink_contrast=0.0,
-                  generic_synth_print_blur_px=[1.5, 1.5])
+    kw = dict(generic_synth_profile_ink_share=1.0, generic_synth_min_ink_contrast=0.0,
+              generic_synth_print_blur_px=[1.5, 1.5], generic_synth_profile_min_contrast=0.0)
     pale = (205, 205, 215)                                     # the ink as seen: washed out
-    weak = _profile((SHIRT, pale, 16.0, 20.0), (SHIRT, pale, 16.0, 40.0))
-    strong = _profile((SHIRT, pale, 16.0, 20.0), (SHIRT, pale, 16.0, 40.0), (SHIRT, pale, 45.0, 30.0))
-    strong.prints = [q for q in strong.prints if q.contrast == 45.0] + [R.PrintStat(SHIRT, pale, 16.0, 5.0)]
-    a = F.render_frame(f.copy(), [p], [], pack, slots, "home", logos, np.random.default_rng(0), s, weak)
-    b = F.render_frame(f.copy(), [p], [], pack, slots, "home", logos, np.random.default_rng(0), s, strong)
-    assert b.labels[0].contrast > a.labels[0].contrast + 10 and b.labels[0].contrast > 25   # bounded by MAX_REINK
+    strong = _profile((SHIRT, pale, 45.0, 30.0))               # real prints read far stronger
+
+    def contrast(prof, **more):
+        r = F.render_frame(f.copy(), [p], [], pack, slots, "home", logos, np.random.default_rng(0),
+                           _settings(**kw, **more), prof)
+        return r.labels[0].contrast
+    as_seen = contrast(strong, generic_synth_profile_max_reink=1.0)    # the seen ink, not pushed
+    pushed = contrast(strong)
+    assert 1.15 * as_seen < pushed <= 1.6 * as_seen + 1        # pushed, by no more than MAX_REINK 1.5
+
+
+def test_pushing_an_ink_changes_its_lightness_not_its_hue_or_chroma():
+    navy, white = (60, 70, 120), (235, 235, 235)
+    pushed = R.push_lightness(navy, white, 1.5)
+    a = R._lab(np.array([navy, pushed, white]))[:2]
+    assert a[1, 0] < a[0, 0] - 5                              # darker, away from the white shirt
+    assert abs(a[1, 1] - a[0, 1]) < 4 and abs(a[1, 2] - a[0, 2]) < 4   # same a*, b*
+    assert R.push_lightness(navy, white, 1.0) == pytest.approx(navy, abs=2)
+
+
+def test_only_neutral_real_inks_are_references():
+    rng = np.random.default_rng(0)
+    trim = _profile((SHIRT, (200, 40, 50), 45.0, 40.0))         # red: a sponsor ink or a piece of red trim
+    fold = _profile(((200, 150, 40), (160, 115, 20), 25.0, 40.0))   # a darker shade of an amber shirt
+    letters = _profile((SHIRT, NAVY, 30.0, 30.0))
+    assert R.ink_for(trim, SHIRT, rng, 20, 15, 16, 20.0) is None
+    assert R.ink_for(fold, (200, 150, 40), rng, 20, 15, 16, 20.0) is None
+    assert R.contrast_for(trim, SHIRT, 30.0, rng, 20, 16, 20.0) is None
+    assert R.ink_for(letters, SHIRT, rng, 20, 15, 16, 20.0) == NAVY
+
+
+def test_shape_of_measures_stroke_weight():
+    import cv2
+
+    thin = np.zeros((60, 120), np.uint8)
+    cv2.putText(thin, "KLG", (8, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 1, 2)
+    bold = np.zeros((60, 120), np.uint8)
+    cv2.putText(bold, "KLG", (8, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 1, 7)
+    patch = np.zeros((60, 120), bool)
+    patch[10:50, 10:110] = True
+    w_thin, w_bold = R.shape_of(thin.astype(bool), thin.astype(bool))[1], R.shape_of(bold.astype(bool), bold.astype(bool))[1]
+    assert w_bold > 2 * w_thin and R.shape_of(patch, patch) == pytest.approx((1.0, 1.0), abs=0.1)

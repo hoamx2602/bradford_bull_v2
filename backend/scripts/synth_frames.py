@@ -134,7 +134,7 @@ def main() -> int:
     (args.out / "ignore").mkdir(exist_ok=True)
     images, anns, crops, chains = [], [], [], Counter()
     syn_crops, erase_pairs = [], []
-    sizes, sizes_in, visible, slots_seen, weak = [], [], [], Counter(), 0
+    sizes, sizes_in, visible, slots_seen, weak, faint = [], [], [], Counter(), 0, 0
     ignore_share = []
     detect = lambda bgr: people.detect_people(bgr, seg, pose, dev, s.generic_synth_frame_imgsz,  # noqa: E731
                                               s.generic_synth_frame_conf, s.generic_synth_frame_ignore_conf)
@@ -155,15 +155,13 @@ def main() -> int:
             ppl, extra = detect(bgr)
             rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
             r = frame_render.render_frame(rgb, ppl, extra, pack, slots, args.kit, logos, rng, s, prof)
-            labels = [lb for lb in r.labels if lb.kind == "logo"]
-            weak += len(r.labels) - len(labels)
             out, info = degrade.broadcast(r.frame, rng, s, prof.crf if prof else None)
-            for lb, (x0, y0, st) in zip(r.labels, r.strokes):     # contrast after the chain
-                if lb.kind == "logo":
-                    hh, ww = st.shape
-                    got = R.print_contrast(out[y0:y0 + hh, x0:x0 + ww], st, ~r.ignore[y0:y0 + hh, x0:x0 + ww])
-                    if got:
-                        drawn[video.name].append((min(lb.box[2] - lb.box[0], lb.box[3] - lb.box[1]), got[0]))
+            n_faint = sum(lb.kind == "logo" for lb in r.labels)
+            r = frame_render.demote_faint(r, out, s.generic_synth_min_print_contrast)   # contrast after the chain
+            labels = [lb for lb in r.labels if lb.kind == "logo"]
+            faint += n_faint - len(labels)
+            weak += len(r.labels) - len(labels)
+            drawn[video.name] += [(min(lb.box[2] - lb.box[0], lb.box[3] - lb.box[1]), lb.contrast) for lb in labels]
             chains[info["codec"]] += 1
             tag = video.stem.split("_")[0]
             name = f"{tag}_{fno:05d}.jpg"
@@ -214,6 +212,7 @@ def main() -> int:
     pct = lambda a: [round(float(v), 1) for v in np.percentile(a, [10, 50, 90])] if len(a) else []  # noqa: E731
     summary = {
         "frames": len(images), "logos": len(sizes), "weakPrintsIgnored": weak,
+        "fadedByChainIgnored": faint,
         "ignorePieces": sum(a["iscrowd"] for a in anns),
         "ignoreShareOfFrame": [round(float(v), 4) for v in np.percentile(ignore_share, [10, 50, 90])]
         if ignore_share else [],

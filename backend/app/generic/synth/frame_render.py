@@ -25,7 +25,7 @@ synthetic. Per player with a usable torso (`analyse`):
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from PIL import Image
@@ -71,6 +71,11 @@ class Shirt:
     light: np.ndarray
     prints: list[np.ndarray]                 # masks of the real prints found
     sharp: list[tuple[tuple[float, float], float]]   # (uv centre, sharpness) of real prints
+    paint: np.ndarray | None = None          # where a print may be drawn (region without skin patches)
+
+    @property
+    def canvas(self) -> np.ndarray:
+        return self.region if self.paint is None else self.paint
 
 
 def on_pitch(frame: np.ndarray, p: Person, everyone: np.ndarray, min_green: float,
@@ -152,11 +157,23 @@ def analyse(frame: np.ndarray, p: Person, everyone: np.ndarray, settings) -> Shi
     for _ in range(2):
         light = E.shirt_light(frame, fabric, window)
         fabric = E.fabric_mask(frame, region, base, light)
+    paint = None
     if skin is not None:                       # a hand or forearm in front of the shirt is not a print
         ys, xs = np.nonzero(region)
         y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+        import cv2
+
+        sk = E.skin_pixels(frame[y0:y1, x0:x1], skin, base, 2 * settings.generic_synth_skin_dist)
+        # prints are drawn around single skin-coloured pixels, cut only by whole
+        # patches of skin: on cream, amber or orange kits single fabric pixels fall
+        # near skin colour, and cutting them out punched pin holes in the prints
+        # (review 08). The analysis below still leaves every such pixel out.
+        k = max(3, 2 * round(settings.generic_synth_skin_open * t.shoulder_px) + 1)
+        patches = cv2.morphologyEx(sk.astype(np.uint8), cv2.MORPH_OPEN, np.ones((k, k), np.uint8)).astype(bool)
+        paint = region.copy()
+        paint[y0:y1, x0:x1] &= ~patches
         region = region.copy()
-        region[y0:y1, x0:x1] &= ~E.skin_pixels(frame[y0:y1, x0:x1], skin, base, 2 * settings.generic_synth_skin_dist)
+        region[y0:y1, x0:x1] &= ~sk
     ys, xs, uv = _uv_of(m, region)
     uv_full = np.zeros((*shape, 2), np.float32)
     uv_full[ys, xs] = uv
@@ -174,7 +191,7 @@ def analyse(frame: np.ndarray, p: Person, everyone: np.ndarray, settings) -> Shi
         if vals:
             py, px, puv = _uv_of(m, pm)
             sharp.append(((float(puv[:, 0].mean()), float(puv[:, 1].mean())), float(np.median(vals))))
-    return Shirt(p, t, m, region, arms, fabric, base, light, prints, sharp)
+    return Shirt(p, t, m, region, arms, fabric, base, light, prints, sharp, paint)
 
 
 def unused_parts(sh: Shirt, margin: float) -> np.ndarray:
@@ -210,8 +227,9 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
         chosen = K.mono_ink(art, sh.base, settings.generic_gallery_mono_max_solidity)
     chosen = chosen or K.choose_ink(art, sh.base, settings.generic_synth_print_visible,
                                     settings.generic_gallery_mono_max_solidity)
+    marks = (settings.generic_synth_profile_max_ink_chroma,)
     real_ink = R.ink_for(profile, sh.base, rng, settings.generic_synth_profile_base_dist,
-                         settings.generic_synth_profile_min_contrast, settings.generic_synth_profile_min_px)
+                         settings.generic_synth_profile_min_contrast, settings.generic_synth_profile_min_px, *marks)
     if real_ink is not None and rng.random() < settings.generic_synth_profile_ink_share:
         # the ink this kit's real prints show in this video, as seen (lit, blurred, compressed)
         mark = P.recolour(art, real_ink, settings.generic_gallery_mono_max_solidity)
@@ -223,7 +241,7 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
         return None
     x0, y0, x1, y1 = wp.box
     reg = out[y0:y1, x0:x1].copy()
-    draw, light = sh.region[y0:y1, x0:x1], sh.light[y0:y1, x0:x1]
+    draw, light = sh.canvas[y0:y1, x0:x1], sh.light[y0:y1, x0:x1]
     target = _target(sh, sp.uv, frame_sharp)
     blur = (P.match_blur(reg, wp, draw, light, target) if target is not None
             else float(rng.uniform(*settings.generic_synth_print_blur_px)))
@@ -234,18 +252,19 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
         ys_, xs_ = np.nonzero(strokes)
         short_ = float(min(ys_.max() - ys_.min() + 1, xs_.max() - xs_.min() + 1))
         target = R.contrast_for(profile, sh.base, short_, rng, settings.generic_synth_profile_base_dist,
-                                settings.generic_synth_profile_min_px)
+                                settings.generic_synth_profile_min_px, *marks, weight=R.shape_of(strokes, strokes)[1])
         if target is not None and got[0] > target:
             # no stronger than this video's real prints of about this size on such a shirt
             new = P.blend(reg, P.faded(wp, target / got[0]), draw, light, blur)
             got = R.print_contrast(new, strokes, sh.region[y0:y1, x0:x1]) or got
         elif target is not None and chosen[1] == "profile" and got[0] < target:
             # nor weaker: the real ink was measured as seen (already blurred and
-            # compressed once) and is blurred again here, so push it away from the
-            # shirt colour until the print reads as strongly as the real ones
+            # compressed once) and is blurred again here. Push it away from the
+            # shirt in lightness only, and only by about what the second blur
+            # takes (review 08: an unbounded RGB push made navy black and trim red
+            # a red no kit shows)
             k = min(settings.generic_synth_profile_max_reink, target / max(got[0], 1e-3))
-            ink = np.clip(np.asarray(sh.base) + (np.asarray(real_ink) - np.asarray(sh.base)) * k, 0, 255)
-            new = P.blend(reg, P.reinked(wp, tuple(ink)), draw, light, blur)
+            new = P.blend(reg, P.reinked(wp, R.push_lightness(real_ink, sh.base, k)), draw, light, blur)
             got = R.print_contrast(new, strokes, sh.region[y0:y1, x0:x1]) or got
     out[y0:y1, x0:x1] = new
     drawn = wp.extent * draw
@@ -318,7 +337,7 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
             wp = P.number_print(ink, rng, sh.m, shape)
             if wp is not None:
                 x0, y0, x1, y1 = wp.box
-                reg, draw, light = out[y0:y1, x0:x1], sh.region[y0:y1, x0:x1], sh.light[y0:y1, x0:x1]
+                reg, draw, light = out[y0:y1, x0:x1], sh.canvas[y0:y1, x0:x1], sh.light[y0:y1, x0:x1]
                 b = P.match_blur(reg, wp, draw, light, frame_sharp) if frame_sharp else 1.0
                 out[y0:y1, x0:x1] = P.blend(reg, wp, draw, light, b)
         if rng.random() >= settings.generic_synth_blank_share:
@@ -331,3 +350,27 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
             E.fake_erase(out, sh.fabric, 0.2 * sh.torso.shoulder_px, rng, keep_pos | weak)
     ignore = (ign & ~keep_shirt & ~keep_pos) | ((weak | erased) & ~keep_pos)
     return Rendered(out, labels, ignore, strokes, erased_boxes)
+
+
+def demote_faint(r: Rendered, frame: np.ndarray, min_contrast: float) -> Rendered:
+    """`r` with each positive's contrast measured on `frame` (the image after
+    the broadcast chain, what a detector sees) and the ones fainter than
+    `min_contrast` (CIELAB) turned into ignore regions. The positive test of
+    `_print` reads the ink before blur and compression; a print that the chain
+    washes out is not a logo anyone could label (review 08: 17-32 % of
+    positives were below 15)."""
+    labels, ignore = [], r.ignore.copy()
+    for lb, (x0, y0, st) in zip(r.labels, r.strokes):
+        if lb.kind != "logo":
+            labels.append(lb)
+            continue
+        h, w = st.shape
+        got = R.print_contrast(frame[y0:y0 + h, x0:x0 + w], st, ~r.ignore[y0:y0 + h, x0:x0 + w])
+        c = round(got[0], 2) if got else 0.0
+        if c < min_contrast:
+            bx0, by0, bx1, by1 = (int(v) for v in lb.box)
+            ignore[by0:by1, bx0:bx1] = True
+            labels.append(replace(lb, kind="weak", contrast=c))
+        else:
+            labels.append(replace(lb, contrast=c))
+    return Rendered(r.frame, labels, ignore, r.strokes, r.erased)
