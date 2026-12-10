@@ -162,16 +162,41 @@ def faded(wp: Warped, strength: float) -> Warped:
 
 
 def torso_map(t: Torso) -> np.ndarray:
-    """Homography from torso coordinates (unit square) to the frame."""
-    import cv2
+    """The map from torso coordinates (unit square: u across, v down) to the
+    frame: bilinear between the four joints, given as the quad (4, 2) itself.
 
-    unit = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], np.float32)
-    return cv2.getPerspectiveTransform(unit, t.quad)
+    Not a homography: the quad narrows from shoulders to hips because the
+    body tapers, not because the hips are farther away. A homography reads
+    the taper as depth and stretches v near the shoulders and squeezes it
+    near the hips (review 12: a mark at v 0.2 came out at ~0.8 of its width
+    per height)."""
+    return np.asarray(t.quad, np.float64)
 
 
 def uv_to_px(m: np.ndarray, uv: np.ndarray) -> np.ndarray:
-    p = np.c_[uv, np.ones(len(uv))] @ m.T
-    return (p[:, :2] / p[:, 2:3]).astype(np.float32)
+    """Torso coordinates (N, 2) to frame px through `torso_map`'s quad."""
+    a, b, c, d = (np.asarray(q, np.float64) for q in m)
+    u, v = np.asarray(uv, np.float64)[:, :1], np.asarray(uv, np.float64)[:, 1:2]
+    return ((1 - v) * ((1 - u) * a + u * b) + v * ((1 - u) * d + u * c)).astype(np.float32)
+
+
+def px_to_uv(m: np.ndarray, px: np.ndarray, iters: int = 8) -> np.ndarray:
+    """Frame px (N, 2) to torso coordinates: `uv_to_px` inverted by Newton
+    steps from the centre (exact to float precision for a convex quad)."""
+    a, b, c, d = (np.asarray(q, np.float64) for q in m)
+    p = np.asarray(px, np.float64)
+    uv = np.full((len(p), 2), 0.5)
+    e, f, g = b - a, d - a, a - b + c - d
+    for _ in range(iters):
+        u, v = uv[:, :1], uv[:, 1:2]
+        r = a + u * e + v * f + u * v * g - p
+        ju, jv = e + v * g, f + u * g                      # d/du, d/dv (N, 2)
+        det = ju[:, 0] * jv[:, 1] - ju[:, 1] * jv[:, 0]
+        det = np.where(np.abs(det) < 1e-9, 1e-9, det)
+        du = (r[:, 0] * jv[:, 1] - r[:, 1] * jv[:, 0]) / det
+        dv = (ju[:, 0] * r[:, 1] - ju[:, 1] * r[:, 0]) / det
+        uv -= np.c_[du, dv]
+    return uv
 
 
 def poly_mask(shape: tuple[int, int], pts: np.ndarray) -> np.ndarray:
@@ -243,12 +268,19 @@ def _stack(rgba: np.ndarray, shade: np.ndarray | None) -> np.ndarray:
 
 def warp_print(sp: SlotPrint, art: Image.Image, m: np.ndarray, shape: tuple[int, int],
                rng: np.random.Generator, settings) -> Warped | None:
-    """`art` (the ink chosen for this shirt) at slot `sp`, bent and folded, in the frame."""
+    """`art` (the ink chosen for this shirt) at slot `sp`, bent and folded, in the frame.
+
+    Sizes go from cm to torso coordinates in keypoint units: u spans the
+    joints, `torso_cm[0]` apart at the shoulders and `torso_hip_ratio` of that
+    at the hips, so one u holds fewer cm lower on the torso (review 12: a
+    fixed shirt-sized 45 cm squeezed every mark to ~0.57 of its width)."""
     import cv2
 
     tw, th = settings.generic_synth_torso_cm
+    v = float(sp.uv[1])
+    tw_v = tw * (1 - v + v * settings.generic_synth_torso_hip_ratio)
     wcm = float(np.sqrt(sp.area_cm2 * art.width / art.height))
-    du, dv = wcm / tw, sp.area_cm2 / wcm / th
+    du, dv = wcm / tw_v, sp.area_cm2 / wcm / th
     pad = max(2, round(0.15 * art.width))            # the cylinder narrows the print
     canvas = np.zeros((art.height + 2 * pad, art.width + 2 * pad, 4), np.float32)
     canvas[pad:-pad, pad:-pad] = np.asarray(art, np.float32)

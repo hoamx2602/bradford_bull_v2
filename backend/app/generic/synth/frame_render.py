@@ -142,7 +142,7 @@ def skin_colour(frame: np.ndarray, p: Person, t: Torso, kp_conf: float = 0.3,
 
 def _uv_of(m: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     ys, xs = np.nonzero(mask)
-    uv = P.uv_to_px(np.linalg.inv(m), np.c_[xs, ys].astype(np.float64))
+    uv = P.px_to_uv(m, np.c_[xs, ys].astype(np.float64))
     return ys, xs, uv
 
 
@@ -263,8 +263,11 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
     if rng.random() >= settings.generic_synth_plate_share:      # most shirts print the mark, not its box
         art = G.strip_plate(art) or art
     chosen = None
+    side = R.ink_side(profile, sh.base, settings.generic_synth_profile_base_dist,
+                      settings.generic_synth_profile_min_contrast, settings.generic_synth_profile_min_px,
+                      settings.generic_synth_profile_max_ink_chroma)
     if rng.random() < settings.generic_synth_mono_share:        # kit prints are mostly one ink
-        chosen = K.mono_ink(art, sh.base, settings.generic_gallery_mono_max_solidity)
+        chosen = K.mono_ink(art, sh.base, settings.generic_gallery_mono_max_solidity, side=side)
     chosen = chosen or K.choose_ink(art, sh.base, settings.generic_synth_print_visible,
                                     settings.generic_gallery_mono_max_solidity)
     refs = dict(max_chroma=settings.generic_synth_profile_max_ink_chroma,
@@ -355,7 +358,11 @@ def number_ink(profile: R.Profile | None, base: tuple[int, int, int], rng: np.ra
                         settings.generic_synth_profile_min_contrast, min_px, **refs)
         if ink is not None:
             return ink
-    return (20, 20, 20) if sum(base) > 380 else (240, 240, 240)
+    side = R.ink_side(profile, base, settings.generic_synth_profile_base_dist,
+                      settings.generic_synth_profile_min_contrast, settings.generic_synth_profile_min_px,
+                      settings.generic_synth_profile_max_ink_chroma)
+    dark = side < 0 if side else sum(base) > 380
+    return (20, 20, 20) if dark else (240, 240, 240)
 
 
 def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray], pack: ClubPack,

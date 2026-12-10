@@ -476,7 +476,14 @@ class Settings(BaseSettings):
     generic_synth_frame_conf: float = Field(default=0.4, gt=0, lt=1)
     # Persons down to this confidence that are not used become ignore regions.
     generic_synth_frame_ignore_conf: float = Field(default=0.15, gt=0, lt=1)
-    generic_synth_torso_cm: list[float] = [45.0, 50.0]
+    # The torso quad runs between the shoulder and hip JOINTS (pose keypoints),
+    # not the shirt's edges: (width between the shoulder joints, height from
+    # shoulders to hips) in cm, and the hip joints' width as a share of the
+    # shoulders'. A front-on upright player's quad is about 0.67 wide per
+    # height (p75 of 278 torsos; median 0.61 with turned players) and 0.66 at
+    # the hips; 45 x 50 cm drew every mark at ~0.57 of its width (review 12).
+    generic_synth_torso_cm: list[float] = [34.0, 50.0]
+    generic_synth_torso_hip_ratio: float = Field(default=0.66, gt=0, le=1.5)
     generic_synth_slot_fill: list[float] = [0.6, 1.0]
     generic_synth_torso_margin: float = Field(default=0.1, ge=0, le=0.5)
     generic_synth_light_window: float = Field(default=0.25, gt=0)

@@ -214,3 +214,40 @@ def test_a_light_accent_on_a_white_shirt_is_drawn_near_the_ink_not_near_the_shir
     lw, li, la = L(white), L(ink), L(tuple(out[20, 95, :3]))
     assert li < la < lw                                          # between ink and shirt ...
     assert (lw - la) >= 0.55 * (lw - li)                         # ... at >= 0.6 of the ink's contrast
+
+
+def test_a_mark_keeps_its_proportions_on_a_front_on_torso_high_and_low():
+    # a front-on upright player: the shoulder-joint quad is ~0.67 as wide as it is
+    # tall and ~0.66 as wide at the hips; a shirt-sized 45 cm put ~0.57 of the
+    # mark's width on it (review 12)
+    from PIL import Image
+
+    from app.generic.synth.people import Torso
+
+    sw, h = 134.0, 200.0                                        # 0.67 wide per height
+    hw = 0.66 * sw
+    quad = np.array([[200 - sw / 2, 100], [200 + sw / 2, 100], [200 + hw / 2, 100 + h], [200 - hw / 2, 100 + h]],
+                    np.float32)
+    m = P.torso_map(Torso(quad, "front", sw, h))
+    art = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+    a = np.asarray(art).copy()
+    a[...] = (20, 20, 20, 255)                                  # a solid 2:1 block
+    art = Image.fromarray(a, "RGBA")
+    s = _settings(generic_synth_bend_max=0.0, generic_synth_fold_amp=0.0)
+    for v in (0.2, 0.75):
+        wp = P.warp_print(P.SlotPrint("x", "s", art, (0.5, v), 200.0), art, m, (400, 400),
+                          np.random.default_rng(0), s)
+        ys, xs = np.nonzero(wp.extent > 0.5)
+        aspect = (xs.max() - xs.min() + 1) / (ys.max() - ys.min() + 1)
+        assert 0.85 * 2.0 < aspect < 1.15 * 2.0, (v, aspect)
+
+
+def test_torso_coordinates_round_trip_and_split_the_torso_evenly():
+    from app.generic.synth.people import Torso
+
+    quad = np.array([[120, 80], [260, 90], [240, 300], [150, 290]], np.float32)   # tapered, a little turned
+    m = P.torso_map(Torso(quad, "front", 140.0, 210.0))
+    uv = np.random.default_rng(0).uniform(-0.1, 1.1, (200, 2))
+    assert np.allclose(P.px_to_uv(m, P.uv_to_px(m, uv)), uv, atol=1e-4)
+    mid = P.uv_to_px(m, np.array([[0.5, 0.5]]))[0]
+    assert np.allclose(mid, quad.mean(axis=0), atol=1e-3)      # v 0.5 is half way down, not pulled to the hips

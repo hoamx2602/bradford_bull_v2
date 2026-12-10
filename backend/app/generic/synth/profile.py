@@ -197,18 +197,44 @@ def _near_base(p: Profile, base: tuple[int, int, int], max_dist: float) -> list[
     return [q for q, dd in zip(p.prints, d) if dd < max_dist]
 
 
+def ink_side(p: Profile | None, base: tuple[int, int, int], max_dist: float, min_contrast: float,
+             min_px: float, max_chroma: float = 255.0, min_share: float = 0.6) -> int:
+    """Which side of the shirt's lightness this video's real prints sit on, on
+    shirts of `base` colour: -1 darker, +1 lighter, 0 unknown or mixed (no
+    side holds `min_share` of the reference prints). On mid-tone shirts (a
+    white kit in shadow, red, orange) the lightness alone does not say it, and
+    white numbers and marks were drawn on white shirts in shade (review 12)."""
+    if p is None:
+        return 0
+    near = [q for q in _near_base(p, base, max_dist)
+            if q.contrast >= min_contrast and q.short_px >= min_px and neutral(q, max_chroma)]
+    if not near:
+        return 0
+    li = _lab(np.array([q.ink for q in near]))[:, 0]
+    lb = _lab(np.array([q.base for q in near]))[:, 0]
+    dark = float(np.mean(li < lb))
+    return -1 if dark >= min_share else 1 if 1 - dark >= min_share else 0
+
+
+def _on_side(q: PrintStat, side: int) -> bool:
+    li, lb = _lab(np.array([q.ink, q.base]))[:, 0]
+    return side == 0 or (li < lb) == (side < 0)
+
+
 def ink_for(p: Profile | None, base: tuple[int, int, int], rng: np.random.Generator,
             max_dist: float, min_contrast: float, min_px: float,
             max_chroma: float = 255.0, light_l: float = 101.0, dark_l: float = -1.0) -> tuple[int, int, int] | None:
     """An ink colour this video's real prints show on shirts of `base` colour
     (sampled, so a kit's two or three inks keep their shares), or None. Only
     prints at least `min_px` across (smaller "prints" are mostly folds,
-    shadows and stripe edges: review 07) and `neutral` (review 08)."""
+    shadows and stripe edges: review 07) and `neutral` (review 08), on the
+    side of the shirt's lightness most of them take (`ink_side`)."""
     if p is None:
         return None
+    side = ink_side(p, base, max_dist, min_contrast, min_px, max_chroma)
     cands = [q.ink for q in _near_base(p, base, max_dist)
              if q.contrast >= min_contrast and q.short_px >= min_px and neutral(q, max_chroma)
-             and plausible(q, light_l, dark_l)]
+             and plausible(q, light_l, dark_l) and _on_side(q, side)]
     return cands[int(rng.integers(len(cands)))] if cands else None
 
 
@@ -226,8 +252,9 @@ def contrast_for(p: Profile | None, base: tuple[int, int, int], short_px: float,
     bold lettering of the same size (review 08: real top_notch 22 Lab, klg 36)."""
     if p is None:
         return None
+    side = ink_side(p, base, max_dist, min_contrast, min_px, max_chroma)
     near = [q for q in _near_base(p, base, max_dist) if q.short_px >= min_px and q.contrast >= min_contrast
-            and neutral(q, max_chroma) and plausible(q, light_l, dark_l)]
+            and neutral(q, max_chroma) and plausible(q, light_l, dark_l) and _on_side(q, side)]
     ref = max(short_px, min_px)
     sized = [q for q in near if 0.5 * ref <= q.short_px <= 2 * ref] or near
     if weight is not None:

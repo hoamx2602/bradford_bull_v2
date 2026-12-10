@@ -184,16 +184,21 @@ def choose_ink(logo: Image.Image, bg: tuple[int, int, int], print_visible: float
 
 
 def mono_ink(logo: Image.Image, bg: tuple[int, int, int], max_solidity: float,
-             min_contrast: float = 60.0) -> tuple[Image.Image, str] | None:
+             min_contrast: float = 60.0, side: int = 0) -> tuple[Image.Image, str] | None:
     """The logo's mark in the single ink that contrasts most with a `bg` kit
-    (screen prints and heat transfers are mostly one colour), or None."""
-    best = None
+    (screen prints and heat transfers are mostly one colour), or None. With
+    `side` -1 / +1, only inks darker / lighter than `bg` when there are any:
+    the side the video's real prints take on this kit (`profile.ink_side`)."""
+    luma = lambda c: 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]   # noqa: E731
+    opts = []
     for v in G.mono_variants(logo, max_solidity=max_solidity):
         ink = tuple(int(c) for c in np.asarray(v)[..., :3].reshape(-1, 3)[0])
         c = G.contrast(ink, bg)
-        if c >= min_contrast and (best is None or c > best[0]):
-            best = (c, v)
-    return (best[1], "mono") if best else None
+        if c >= min_contrast:
+            opts.append((c, (luma(ink) < luma(bg)) == (side < 0), v))
+    if side != 0 and any(ok for _, ok, _ in opts):
+        opts = [o for o in opts if o[1]]
+    return (max(opts, key=lambda o: o[0])[2], "mono") if opts else None
 
 
 def paste(logo: Image.Image, patch: Image.Image, rng: np.random.Generator, *, bend_max: float,

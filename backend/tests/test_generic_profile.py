@@ -184,3 +184,17 @@ def test_a_redrawn_number_takes_the_ink_of_number_sized_prints():
     small = _profile((white, (110, 110, 120), 30.0, 22.0))
     assert F.number_ink(small, white, rng, s) == (110, 110, 120)     # none that big: any reference
     assert F.number_ink(None, white, rng, s) == (20, 20, 20)         # no profile: black on a light shirt
+
+
+def test_on_a_mid_tone_shirt_inks_follow_the_side_the_videos_prints_take():
+    # a white kit in shadow (L* ~60): real prints on it are dark; a light
+    # highlight "print" must not make a white mark (review 12)
+    shade = (150, 150, 155)
+    prof = _profile((shade, (40, 40, 45), 40.0, 30.0), (shade, (45, 45, 50), 38.0, 28.0),
+                    (shade, (50, 48, 55), 35.0, 26.0), (shade, (235, 235, 240), 40.0, 30.0))
+    assert R.ink_side(prof, shade, 25.0, 15.0, 16.0) == -1
+    rng = np.random.default_rng(0)
+    inks = {R.ink_for(prof, shade, rng, 25.0, 15.0, 16.0) for _ in range(40)}
+    assert (235, 235, 240) not in inks and inks
+    mixed = _profile((shade, (40, 40, 45), 40.0, 30.0), (shade, (235, 235, 240), 40.0, 30.0))
+    assert R.ink_side(mixed, shade, 25.0, 15.0, 16.0) == 0       # no clear side: both kept
