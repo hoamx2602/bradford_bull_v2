@@ -218,11 +218,37 @@ def sharpness(frame: np.ndarray, mask: np.ndarray, pad: int = 2) -> float | None
     return float(np.abs(cv2.Laplacian(g, cv2.CV_32F)).mean() / g.std())
 
 
+def _texture_offset(hole: np.ndarray, src: np.ndarray, rng: np.random.Generator,
+                    tries: int = 60, min_cover: float = 0.97) -> tuple[int, int] | None:
+    """A shift (dy, dx) that lands every hole pixel on `src` (clean fabric of
+    the same shirt, away from the hole), or None."""
+    ys, xs = np.nonzero(hole)
+    H, W = hole.shape
+    y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max()
+    if y1 - y0 >= H or x1 - x0 >= W:
+        return None
+    for _ in range(tries):
+        dy = int(rng.integers(-y0, H - y1))
+        dx = int(rng.integers(-x0, W - x1))
+        if abs(dy) <= y1 - y0 and abs(dx) <= x1 - x0:
+            continue                                     # overlaps the hole itself
+        if src[ys + dy, xs + dx].mean() >= min_cover:
+            return dy, dx
+    return None
+
+
 def erase(frame: np.ndarray, mask: np.ndarray, fabric: np.ndarray, rng: np.random.Generator,
-          grow_px: int = 2, feather_px: float = 1.0) -> None:
+          grow_px: int = 2, feather_px: float = 1.0, texture_sigma: float = 0.0) -> None:
     """Inpaint `mask` (grown by `grow_px`) from the surrounding shirt, add back
-    fine texture with the fabric's high-frequency spread and feather the edge
-    (in place)."""
+    its texture and feather the edge (in place).
+
+    With `texture_sigma` > 0 the texture is the shirt's own: the detail finer
+    than a Gaussian of that sigma (weave, small folds, grain) is copied from a
+    clean piece of the same fabric onto the inpainted hole's smooth base.
+    Inpainting replaced it with smooth fill plus synthetic grain, and a
+    detector read the flat patch: the original logo's strokes over erased
+    fabric fired 24/48 at conf 0.5 against 35/48 over the real fabric
+    (review 13). Without a clean piece large enough, synthetic grain."""
     import cv2
 
     if not mask.any():
@@ -230,6 +256,20 @@ def erase(frame: np.ndarray, mask: np.ndarray, fabric: np.ndarray, rng: np.rando
     k = 2 * grow_px + 1
     hole = cv2.dilate(mask.astype(np.uint8), np.ones((k, k), np.uint8))
     filled = cv2.inpaint(np.ascontiguousarray(frame), hole, 3, cv2.INPAINT_TELEA).astype(np.float32)
+    if texture_sigma > 0:
+        gap = max(3, round(3 * texture_sigma))
+        clean = fabric & ~cv2.dilate(hole, np.ones((2 * gap + 1,) * 2, np.uint8)).astype(bool)
+        src = cv2.erode(clean.astype(np.uint8), np.ones((2 * gap + 1,) * 2, np.uint8)).astype(bool)
+        off = _texture_offset(hole.astype(bool), src, rng)
+        if off is not None:
+            f32 = frame.astype(np.float32)
+            detail = f32 - cv2.GaussianBlur(f32, (0, 0), texture_sigma)
+            ys, xs = np.nonzero(hole)
+            base = cv2.GaussianBlur(filled, (0, 0), texture_sigma)
+            filled[ys, xs] = base[ys, xs] + detail[ys + off[0], xs + off[1]]
+            a = cv2.GaussianBlur(hole.astype(np.float32), (0, 0), feather_px)[..., None]
+            frame[:] = np.clip(frame * (1 - a) + filled * a, 0, 255).astype(frame.dtype)
+            return
     # the grain level of the fabric right around the hole (review 08: the whole
     # torso, folds and stripe edges included, gave 2x the grain real prints sit
     # in). The ring starts past the high-pass reach (3 sigma) of the hole's edge.
@@ -266,7 +306,7 @@ def fabric_grain(frame: np.ndarray, fabric: np.ndarray, rng: np.random.Generator
 
 
 def fake_erase(frame: np.ndarray, fabric: np.ndarray, size_px: float, rng: np.random.Generator,
-               keep_out: np.ndarray) -> np.ndarray | None:
+               keep_out: np.ndarray, texture_sigma: float = 0.0) -> np.ndarray | None:
     """An ellipse of fabric about `size_px` across, away from `keep_out`,
     erased as if a print had been there. Returns its mask, or None."""
     import cv2
@@ -282,5 +322,5 @@ def fake_erase(frame: np.ndarray, fabric: np.ndarray, size_px: float, rng: np.ra
     m = m.astype(bool) & fabric
     if not m.any():
         return None
-    erase(frame, m, fabric, rng)
+    erase(frame, m, fabric, rng, texture_sigma=texture_sigma)
     return m

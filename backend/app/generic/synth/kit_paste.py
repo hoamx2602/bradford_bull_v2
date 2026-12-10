@@ -173,14 +173,22 @@ def surface(h: int, w: int, rng: np.random.Generator, bend_max: float,
 
 
 def choose_ink(logo: Image.Image, bg: tuple[int, int, int], print_visible: float,
-               max_solidity: float, min_contrast: float = 60.0) -> tuple[Image.Image, str] | None:
+               max_solidity: float, min_contrast: float = 60.0, side: int = 0) -> tuple[Image.Image, str] | None:
     """The logo as printed on a `bg` kit: the file when most of it stands out
-    (`print_visible` of its opaque pixels), else the single-ink variant with the
-    most contrast, else None. Clubs print the version that reads on the shirt:
-    a file whose word mark is white keeps only its icon on a white kit."""
+    (`print_visible` of its opaque pixels) and, with `side` -1 / +1, its ink is
+    mostly darker / lighter than `bg` as the video's real prints on this kit
+    are (review 13: 60 % of file-path prints on mid-tone shirts were on the
+    wrong side); else the single-ink variant with the most contrast on that
+    side, else None. Clubs print the version that reads on the shirt: a file
+    whose word mark is white keeps only its icon on a white kit."""
     if G.visible_share(logo, bg, min_contrast) >= print_visible:
-        return logo, "file"
-    return mono_ink(logo, bg, max_solidity, min_contrast)
+        a = np.asarray(logo.convert("RGBA"), np.float32)
+        ink = a[..., :3][a[..., 3] > 128]
+        luma = lambda c: c[..., 0] * 0.299 + c[..., 1] * 0.587 + c[..., 2] * 0.114   # noqa: E731
+        darker = float(np.mean(luma(ink) < luma(np.float32(bg)))) if len(ink) else 0.5
+        if side == 0 or (darker >= 0.5) == (side < 0):
+            return logo, "file"
+    return mono_ink(logo, bg, max_solidity, min_contrast, side=side)
 
 
 def mono_ink(logo: Image.Image, bg: tuple[int, int, int], max_solidity: float,

@@ -33,6 +33,7 @@ ZONE_UV = {"chest-center": (0.5, 0.42), "chest-l": (0.27, 0.24), "chest-r": (0.7
            "back-lower": (0.5, 0.75)}
 COLLAR_V = 0.06              # collar patches sit just under the neckline
 NUMBER_V = (0.3, 0.65)       # back number band, between back_upper and back_lower
+NAME_V = (0.22, 0.285)       # player's name, just above the number
 BLUR_STEPS = (0.0, 0.5, 0.8, 1.1, 1.5, 2.0, 2.6, 3.4, 4.5)
 
 
@@ -390,18 +391,36 @@ def match_blur(region: np.ndarray, wp: Warped, draw: np.ndarray, light: np.ndarr
     return best
 
 
-def number_print(colour: tuple[int, int, int], rng: np.random.Generator, m: np.ndarray,
-                 shape: tuple[int, int]) -> Warped | None:
-    """A back number (unlabelled: numbers are not sponsor logos), mapped onto the torso."""
-    text = str(int(rng.integers(1, 31)))
+def _text_print(text: str, colour: tuple[int, int, int], band: tuple[float, float], bold: int,
+                m: np.ndarray, shape: tuple[int, int], v_per_u: float, max_u: float = 0.85) -> Warped | None:
+    """Block lettering `text` filling the torso band `band` (v) at the centre,
+    its width kept in proportion: `v_per_u` is how many v one u is worth in
+    cm (torso width at the band / torso height)."""
     font = ImageFont.load_default(size=96)
-    bold = 7                                  # shirt numbers are block figures, not hairline type (review 09)
     l, t, r, b = font.getbbox(text, stroke_width=bold)
     canvas = Image.new("RGBA", (r - l + 8, b - t + 8), (0, 0, 0, 0))
     ImageDraw.Draw(canvas).text((4 - l, 4 - t), text, font=font, fill=(*colour, 255),
                                 stroke_width=bold, stroke_fill=(*colour, 255))
-    hv = NUMBER_V[1] - NUMBER_V[0]
-    wu = hv * canvas.width / canvas.height * 0.9
-    uv = np.array([[0.5 - wu / 2, NUMBER_V[0]], [0.5 + wu / 2, NUMBER_V[0]],
-                   [0.5 + wu / 2, NUMBER_V[1]], [0.5 - wu / 2, NUMBER_V[1]]])
+    hv = band[1] - band[0]
+    wu = min(max_u, hv * canvas.width / canvas.height / v_per_u)
+    uv = np.array([[0.5 - wu / 2, band[0]], [0.5 + wu / 2, band[0]],
+                   [0.5 + wu / 2, band[1]], [0.5 - wu / 2, band[1]]])
     return _warp(_stack(np.asarray(canvas, np.float32), None), uv_to_px(m, uv), shape)
+
+
+def number_print(colour: tuple[int, int, int], rng: np.random.Generator, m: np.ndarray,
+                 shape: tuple[int, int], v_per_u: float = 1.0) -> Warped | None:
+    """A back number (unlabelled: numbers are not sponsor logos), mapped onto the torso."""
+    # shirt numbers are block figures, not hairline type (review 09)
+    return _text_print(str(int(rng.integers(1, 31))), colour, NUMBER_V, 7, m, shape, v_per_u)
+
+
+def name_print(colour: tuple[int, int, int], rng: np.random.Generator, m: np.ndarray,
+               shape: tuple[int, int], v_per_u: float = 1.0) -> Warped | None:
+    """A player's surname above the number (unlabelled): random capitals, 4-9
+    letters. Real backs carry one, and a sponsor above a name reads
+    differently to a detector from one on a blank back (review 13: mcp
+    found at conf 0.5 4/16 without the name line, 11/16 with one)."""
+    letters = "ABCDEFGHIJKLMNOPRSTUVWY"
+    text = "".join(letters[int(i)] for i in rng.integers(0, len(letters), int(rng.integers(4, 10))))
+    return _text_print(text, colour, NAME_V, 4, m, shape, v_per_u)

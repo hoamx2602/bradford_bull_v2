@@ -367,3 +367,25 @@ def test_realism_by_size_buckets_and_skips_saturated_shirts():
     yellow[:, :] = (230, 200, 20)
     out = by_size([(20, white), (20, white), (40, white), (20, yellow)])
     assert out["16-32"]["n"] == 2 and out["32-64"]["n"] == 1 and out["0-16"]["n"] == 0
+
+
+def test_an_erased_print_takes_the_shirts_own_weave_not_a_flat_fill():
+    # a fabric with a visible weave and folds: inpainting smooths it away and a
+    # detector reads the flat patch (review 13); the hole gets the same weave back
+    from app.generic.synth import erase as E
+
+    rng = np.random.default_rng(0)
+    yy, xx = np.mgrid[0:240, 0:240].astype(np.float32)
+    weave = 8 * np.sin(xx * 2 * np.pi / 4) * np.sin(yy * 2 * np.pi / 4) + 10 * np.sin(xx * 2 * np.pi / 15 + yy / 9)
+    f = np.clip(150 + weave, 0, 255).astype(np.uint8)[..., None].repeat(3, 2)
+    hole = np.zeros((240, 240), bool)
+    hole[100:140, 80:160] = True
+    f[hole] = 20
+    fab = ~hole
+    E.erase(f, hole, fab, rng, texture_sigma=2.5)
+    g = f.astype(np.float32).mean(2)
+    import cv2
+    hp = g - cv2.GaussianBlur(g, (0, 0), 2.5)
+    inner, outer = hp[106:134, 88:152].std(), hp[10:80, 10:230].std()
+    assert 0.8 < inner / outer < 1.25                           # the weave is back at its own strength
+    assert abs(g[106:134, 88:152].mean() - 150) < 6             # on the shirt's colour, no print left

@@ -552,6 +552,8 @@ class Settings(BaseSettings):
     # Used players left without prints, and backs given a number again.
     generic_synth_blank_share: float = Field(default=0.15, ge=0, le=1)
     generic_synth_number_share: float = Field(default=0.8, ge=0, le=1)
+    # ... and of those, the share that also gets a surname line above it.
+    generic_synth_name_share: float = Field(default=0.8, ge=0, le=1)
     # Whole-frame broadcast chain: resample factor range, x264 CRF range.
     generic_synth_frame_scale: list[float] = [0.6, 1.0]
     generic_synth_crf: list[int] = [23, 33]
@@ -594,9 +596,16 @@ class Settings(BaseSettings):
     # Extra Gaussian blur (px) of a drawn print's colour (YCrCb chroma) only,
     # after one 4:2:0 pass: broadcast colour edges are softer than lightness.
     generic_synth_print_chroma_blur: float = Field(default=1.0, ge=0)
+    # Drawn print blur (px) is kept within this range whatever the sharpness
+    # match picks.
+    generic_synth_print_blur_range: tuple[float, float] = (0.5, 2.6)
     # A skin-coloured piece on the shirt is a hand or forearm only when at least
     # (this x shoulder width)^2 of it lies on the player outside the torso.
     generic_synth_hand_min: float = Field(default=0.05, gt=0)
+    # Erased prints take the shirt's own texture finer than a Gaussian of this
+    # sigma (x shoulder width), copied from clean fabric of the same shirt; 0 =
+    # inpaint plus synthetic grain.
+    generic_synth_erase_texture: float = Field(default=0.02, ge=0)
     # A skin sample (face, forearm) darker than SKIN_DARK_L (L*) and less red
     # than SKIN_MIN_A (a*) is a sleeve, glove or hair, not skin (dark wrong
     # samples a* <= 5; lighter samples kept: warm light lowers real skin's a*).

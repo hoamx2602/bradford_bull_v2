@@ -251,3 +251,36 @@ def test_torso_coordinates_round_trip_and_split_the_torso_evenly():
     assert np.allclose(P.px_to_uv(m, P.uv_to_px(m, uv)), uv, atol=1e-4)
     mid = P.uv_to_px(m, np.array([[0.5, 0.5]]))[0]
     assert np.allclose(mid, quad.mean(axis=0), atol=1e-3)      # v 0.5 is half way down, not pulled to the hips
+
+
+def test_a_back_gets_a_name_line_above_its_number_both_in_proportion():
+    from app.generic.synth.people import Torso
+
+    quad = np.array([[130, 100], [270, 100], [246, 310], [154, 310]], np.float32)
+    m = P.torso_map(Torso(quad, "back", 140.0, 210.0))
+    rng = np.random.default_rng(1)
+    num = P.number_print((30, 30, 40), rng, m, (400, 400), v_per_u=0.6)
+    name = P.name_print((30, 30, 40), rng, m, (400, 400), v_per_u=0.6)
+    ny, nx = np.nonzero(num.extent > 0.5)
+    my, mx = np.nonzero(name.extent > 0.5)
+    ny, my = ny + num.box[1], my + name.box[1]                  # extents are local to each box
+    assert my.max() < ny.min()                                  # the name sits above the number
+    assert 100 + 0.2 * 210 < my.min() and my.max() < 100 + 0.3 * 210
+    assert (nx.max() - nx.min()) / (ny.max() - ny.min()) > 0.6  # digits not squeezed into slivers
+
+
+def test_a_file_ink_on_the_wrong_side_falls_back_to_a_single_ink_on_the_right_one():
+    from PIL import Image
+
+    from app.generic.synth import kit_paste as K
+
+    a = np.zeros((40, 120, 4), np.uint8)
+    for x in range(6, 114, 9):
+        a[8:32, x:x + 4] = (245, 245, 245, 255)                 # white lettering
+    logo = Image.fromarray(a, "RGBA")
+    shade = (120, 120, 125)                                     # a white kit in shadow
+    got = K.choose_ink(logo, shade, 0.5, 0.7, min_contrast=20.0, side=-1)
+    assert got is not None and got[1] == "mono"
+    ink = np.asarray(got[0])[..., :3][np.asarray(got[0])[..., 3] > 128].mean(axis=0)
+    assert ink.mean() < 120                                     # dark, like the video's prints there
+    assert K.choose_ink(logo, shade, 0.5, 0.7, min_contrast=20.0)[1] == "file"   # no side known: as before

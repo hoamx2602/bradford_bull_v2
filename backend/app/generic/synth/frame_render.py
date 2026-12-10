@@ -269,7 +269,7 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
     if rng.random() < settings.generic_synth_mono_share:        # kit prints are mostly one ink
         chosen = K.mono_ink(art, sh.base, settings.generic_gallery_mono_max_solidity, side=side)
     chosen = chosen or K.choose_ink(art, sh.base, settings.generic_synth_print_visible,
-                                    settings.generic_gallery_mono_max_solidity)
+                                    settings.generic_gallery_mono_max_solidity, side=side)
     refs = dict(max_chroma=settings.generic_synth_profile_max_ink_chroma,
                 light_l=settings.generic_synth_profile_light_base_l, dark_l=settings.generic_synth_profile_dark_base_l)
     real_ink = R.ink_for(profile, sh.base, rng, settings.generic_synth_profile_base_dist,
@@ -293,6 +293,9 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
     target = _target(sh, R.stroke_px(mark) if mark.any() else 1.0, frame_sharp)
     blur = (P.match_blur(reg, wp, draw, light, target) if target is not None
             else float(rng.uniform(*settings.generic_synth_print_blur_px)))
+    # within the range real prints show: a sharpness match on an odd target
+    # gave 4.5 px blobs, and 0 px on motion-blurred players (review 13)
+    blur = float(np.clip(blur, *settings.generic_synth_print_blur_range))
     new = P.blend(reg, wp, draw, light, blur, cs)
     strokes = (wp.extent * draw) > 0.5
     got = R.print_contrast(new, strokes, sh.region[y0:y1, x0:x1])
@@ -341,6 +344,27 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
         weak[y0:y1, x0:x1] |= foot
     return Label(box, "logo" if good else "weak", sp.brand, sp.slot, visible, ink,
                  round(got[0], 2) if got else 0.0, blur, chosen[1]), (x0, y0, strokes)
+
+
+def _v_per_u(band: tuple[float, float], settings) -> float:
+    """cm of torso width per u over cm of torso height per v, at the band's
+    centre (`printing.warp_print`'s keypoint units)."""
+    tw, th = settings.generic_synth_torso_cm
+    v = 0.5 * (band[0] + band[1])
+    return tw * (1 - v + v * settings.generic_synth_torso_hip_ratio) / th
+
+
+def _lettering(out: np.ndarray, sh: Shirt, wp: P.Warped | None, frame_sharp: float | None, settings) -> None:
+    """An unlabelled back number or name drawn like a print: blur matched to
+    the player's real strokes of its width, colour softened like a print."""
+    if wp is None:
+        return
+    x0, y0, x1, y1 = wp.box
+    reg, draw, light = out[y0:y1, x0:x1], sh.canvas[y0:y1, x0:x1], sh.light[y0:y1, x0:x1]
+    fig = (wp.extent * draw) > 0.5
+    tgt = _target(sh, R.stroke_px(fig), frame_sharp) if fig.any() else frame_sharp
+    b = P.match_blur(reg, wp, draw, light, tgt) if tgt else 1.0
+    out[y0:y1, x0:x1] = P.blend(reg, wp, draw, light, b, settings.generic_synth_print_chroma_blur)
 
 
 def number_ink(profile: R.Profile | None, base: tuple[int, int, int], rng: np.random.Generator,
@@ -396,8 +420,15 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
         keep_shirt |= sh.region
         ign |= unused_parts(sh, settings.generic_synth_torso_margin)
         grow = max(settings.generic_synth_erase_grow_min_px, round(settings.generic_synth_erase_grow * sh.torso.shoulder_px))
+        tex = settings.generic_synth_erase_texture * sh.torso.shoulder_px
+        all_prints = np.zeros(shape, bool)
         for pm in sh.prints:
-            E.erase(out, pm, sh.fabric, rng, grow_px=grow)
+            all_prints |= pm
+        # one pass for all the shirt's prints: erasing them one by one added the
+        # grain again wherever grown holes overlapped (review 12: rim grain 3.55
+        # vs 1.92 real)
+        E.erase(out, all_prints, sh.fabric, rng, grow_px=grow, texture_sigma=tex)
+        for pm in sh.prints:
             # an erased real logo may leave a ghost a detector still reads
             # (review 07: an old detector fired on 31 % at confidence 0.5): never background
             erased |= pm
@@ -405,14 +436,11 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
             erased_boxes.append((int(xs_.min()), int(ys_.min()), int(xs_.max()) + 1, int(ys_.max()) + 1))
         if sh.torso.facing == "back" and rng.random() < settings.generic_synth_number_share:
             ink = number_ink(profile, sh.base, rng, settings)
-            wp = P.number_print(ink, rng, sh.m, shape)
-            if wp is not None:
-                x0, y0, x1, y1 = wp.box
-                reg, draw, light = out[y0:y1, x0:x1], sh.canvas[y0:y1, x0:x1], sh.light[y0:y1, x0:x1]
-                fig = (wp.extent * draw) > 0.5
-                tgt = _target(sh, R.stroke_px(fig), frame_sharp) if fig.any() else frame_sharp
-                b = P.match_blur(reg, wp, draw, light, tgt) if tgt else 1.0
-                out[y0:y1, x0:x1] = P.blend(reg, wp, draw, light, b, settings.generic_synth_print_chroma_blur)
+            draws = [(P.number_print, P.NUMBER_V)]
+            if rng.random() < settings.generic_synth_name_share:
+                draws.append((P.name_print, P.NAME_V))
+            for make, band in draws:
+                _lettering(out, sh, make(ink, rng, sh.m, shape, _v_per_u(band, settings)), frame_sharp, settings)
         if rng.random() >= settings.generic_synth_blank_share:
             for sp in P.layout(pack, slots, kit, sh.torso.facing, logos, rng, settings):
                 if (got := _print(out, sh, sp, everyone, frame_sharp, keep_pos, weak, rng, settings, profile)):
@@ -420,7 +448,8 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
                     strokes.append(got[1])
         # erase marks where nothing is drawn: an erase must not signal a logo
         for _ in range(int(rng.poisson(settings.generic_synth_fake_erase_rate))):
-            E.fake_erase(out, sh.fabric, 0.2 * sh.torso.shoulder_px, rng, keep_pos | weak)
+            E.fake_erase(out, sh.fabric, 0.2 * sh.torso.shoulder_px, rng, keep_pos | weak,
+                         settings.generic_synth_erase_texture * sh.torso.shoulder_px)
     ignore = (ign & ~keep_shirt & ~keep_pos) | ((weak | erased) & ~keep_pos)
     return Rendered(out, labels, ignore, strokes, erased_boxes)
 
