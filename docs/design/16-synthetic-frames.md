@@ -21,7 +21,7 @@
 | Test cơ chế | `backend/tests/test_generic_frame_render.py` |
 | CLI | `backend/scripts/synth_frames.py` → `DATA_ROOT/datasets/synth_frames_2026-12-09/` (`images/`, `ignore/*.png`, `annotations.json` COCO, `review/`, `summary.json`) |
 | Sinh hàng loạt: mỗi lần vẽ một frame là một job có seed riêng; chạy trong nhiều tiến trình, detector người ở tiến trình chính | `backend/app/generic/synth/jobs.py` (`--renders`, `--workers` của `synth_frames.py`) |
-| Tập synthetic → tập train RF-DETR: làm mờ vùng ignore, chỉ giữ positive, chia train/valid theo video | `backend/app/generic/synth/train_export.py`, CLI `backend/scripts/synth_export_rfdetr.py`, test `backend/tests/test_generic_train_export.py` |
+| Tập synthetic → tập train RF-DETR: xoá nét trong vùng ignore, chỉ giữ positive, chia train/valid theo video | `backend/app/generic/synth/train_export.py`, CLI `backend/scripts/synth_export_rfdetr.py`, test `backend/tests/test_generic_train_export.py` |
 | Train thử trên Colab T4 và đo trên ảnh thật | `training/train_colab_synth_rfdetr.ipynb` |
 | Tham số | `GENERIC_SYNTH_*` trong `backend/.env.example` (nhóm "frames") |
 | Script đo của review 06 → 07 | `bradford_bulls_research/notes/2026-12-09_review-07-scripts/` |
@@ -95,9 +95,16 @@ Một detector học bất cứ dấu hiệu nào tách được positive khỏi
 
 Trainer phải bỏ loss của dự đoán chưa ghép GT có tâm nằm trong mask ignore, chứ không coi đó là nền.
 
-RF-DETR 1.11 bỏ mọi annotation `iscrowd=1` trước khi tính loss (`rfdetr/datasets/coco.py`, `ConvertCoco`). Nếu để nguyên, vùng ignore sẽ thành nền. Nhưng vùng đó chứa logo thật chưa xoá hoặc chưa gán nhãn (người không dùng được, tay, dưới hông), nên detector sẽ học cách **bỏ qua logo thật**. Vì vậy, khi xuất sang tập train (`train_export.py`), pixel trong mask ignore được làm mờ Gaussian (σ = 0,01 × cạnh dài frame, ≈ 13 px ở 1280) và viền mask được làm mềm. Sau đó không còn nét logo nào trong vùng ignore, còn bố cục và màu vẫn giữ.
+RF-DETR 1.11 bỏ mọi annotation `iscrowd=1` trước khi tính loss (`rfdetr/datasets/coco.py`, `ConvertCoco`). Nếu để nguyên, vùng ignore sẽ thành nền. Nhưng vùng đó chứa logo thật chưa xoá hoặc chưa gán nhãn (người không dùng được, tay, dưới hông), nên detector sẽ học cách **bỏ qua logo thật**. Vì vậy, khi xuất sang tập train (`train_export.py`), **các nét trong mask ignore bị xoá**: chữ, logo, số áo và mép của chúng. Nét là pixel lệch khỏi ảnh mờ cục bộ quá `min_diff` = 10 (khoảng cách RGB); ảnh mờ có σ = 0,002 × cạnh dài, khoảng 4 px ở 1920, tức cỡ một nét chữ. Nét được nới thêm 1 px rồi lấp bằng màu mờ của các pixel không phải nét xung quanh. Da, vải và bóng đổ trơn được giữ nguyên.
 
-Cái giá: vùng mờ là một dấu vết không có trên frame thật. Detector có thể học "mờ thì là nền". Điều này vô hại khi dự đoán trên frame thật, nhưng phần nền ở các vùng đó không được học. Thay bằng trainer có ignore thật (bỏ loss theo mask) là việc sau. Test: `test_generic_train_export.py`.
+- **Bản đầu làm mờ cả vùng ignore** (σ = 0,01 × cạnh dài). Trên tập 2026-12-10, vùng này chiếm trung vị 24 % frame, p90 60 %, tối đa 67 % ở cảnh cận [ĐO-DA, `summary.json`]. Cả cầu thủ thành vệt nhoè, một kiểu ảnh không có trên frame thật, nên đã bỏ.
+- **Cái giá còn lại:**
+  - Quanh mép tương phản mạnh (viền người trên nền cỏ) có một dải vài pixel bị làm mềm.
+  - Logo đặc lớn chỉ bị mềm mép, phần trong còn lại thành một mảng màu.
+  - Đồ hoạ của đài nằm trong vùng ignore (watermark) cũng bị xoá.
+- **Việc sau:** trainer có ignore thật, tức bỏ loss theo mask; muốn vậy phải sửa matcher, augmentation và phần đo valid của RF-DETR.
+
+Test: `test_generic_train_export.py`. Nét trong mask bị xoá; dải màu trơn và áo phẳng cách xa nét vẫn nguyên; pixel ngoài mask không đổi.
 
 ## 4. Đầu ra hiện tại [ĐO-DA]
 
