@@ -189,7 +189,15 @@ Sau mỗi lần chạy, agent `synth-visual-reviewer` (`.claude/agents/`) đọc
 
 ## 6. Phạm vi: chưa kiểm
 
-- **Chưa train.** Đã có notebook train thử: `training/train_colab_synth_rfdetr.ipynb`, RF-DETR Small 896, chỉ dữ liệu synthetic, đo trên tập Roboflow thật M01–M08. Notebook chưa chạy trên T4. Định dạng dữ liệu và vòng train → checkpoint → predict → đo đã chạy thử trên Mac (CPU, 12 ảnh, 1 epoch, 2026-12-10). Tập Roboflow dùng chính 16 brand của Bradford, nên đây là phép đo **chuyển từ giả sang thật với brand đã biết** (trường hợp onboarding một CLB có sẵn logo), chưa phải với brand chưa thấy. Bộ nhãn cũ (584 ảnh, 1.903 box, chỉ logo Bradford áo nhà) nằm trên máy Windows. Chạy các nhóm so sánh của review 05 (chỉ thật, dán phẳng, giả đầy đủ, giả rồi fine-tune), chốt trước khi chạy.
+- **Train thử lần 1 (2026-12-11), chỉ trên dữ liệu synthetic: chưa đạt** [ĐO-DA, `training/train_colab_synth_rfdetr.ipynb`, run `rfdetr_synth_s896_2026-12-10`].
+  - **Cấu hình:** RF-DETR Small 896, 40 epoch trên T4, khoảng 3,7 phút mỗi epoch. Train trên 1.248 ảnh / 2.013 logo.
+  - **Valid synthetic (clip G):** mAP50 0,66, recall 0,63 tại F1 tốt nhất.
+  - **Ảnh thật:** đo trên Roboflow `auto-label-white`, 282 ảnh, 1.087 logo. AP50 0,18. Recall ở ngưỡng 0,5 là 0,20: 4 % với logo 16–32 px, 21 % với 32–64 px, 25 % với ≥ 64 px. Trung bình 1,2 báo nhầm mỗi ảnh.
+  - **Nguyên nhân đã biết (cơ chế):** bộ sinh chỉ vẽ logo lên thân áo. Theo registry áo nhà, AON, KLG, CCH, Paints & Lacquers nằm ở quần; ATM, Chadlaw, Bartercard ở vai/tay; EM Workwear ở tất. Những logo này không bao giờ là positive, và khi xuất tập train, nét ở các vùng đó còn bị xoá. Vì vậy model được dạy rằng quần và tay áo thì trơn.
+  - **Cỡ logo lệch:** logo thật lớn hơn logo synthetic. Ở ảnh thật, 86 % logo ≥ 32 px; ở synthetic, chỉ 8 % logo ≥ 48 px.
+  - **Chưa tách được** phần thiếu do vùng chưa vẽ với phần thiếu do logo vẽ chưa giống. Mục 4b của notebook đo recall theo vùng để tách hai phần này.
+  - Đây là phép đo **với brand đã biết**, tức trường hợp onboarding một CLB có sẵn logo, chưa phải với brand chưa thấy.
+- Bộ nhãn cũ (584 ảnh, 1.903 box, chỉ logo Bradford áo nhà) nằm trên máy Windows. Chạy các nhóm so sánh của review 05 (chỉ thật, dán phẳng, giả đầy đủ, giả rồi fine-tune), chốt trước khi chạy.
 - **Mọi ngưỡng ở §2–§3 là [SL]**, chỉnh trên 5 clip chẩn đoán. Riêng ngưỡng "bản in > 40 % thân" đã xem phân bố. Lúc đầu đặt 0,3 (p90 0,25, loại 4/50 thân), khi số áo còn bị bỏ sót. Từ khi số áo được nhận là bản in, 14 % lưng vượt 0,3 và 5 % vượt 0,4; mặt trước tối đa 0,27 [ĐO-DA, 48 thân, `print_share.py`]. Các ngưỡng khác chưa có phân tích độ nhạy.
 - **Màu mực tham chiếu lẫn màu viền áo.** Ở H, các mảng chevron đỏ và hổ phách bị tay hoặc mép cắt nên không chạy từ mép tới mép áo, và bị coi là bản in. Vì vậy một phần logo được vẽ bằng màu viền áo. Chưa có cách không cần nhãn để tách chúng khỏi mực của nhà tài trợ.
 - **Độ đậm nét** đã sửa phần lấy mẫu điểm (§2 bước 6). Chưa chỉnh theo độ đậm của bản in thật trong video. `stroke_stats` trên crop nhỏ hơn 16 px không tin được.
