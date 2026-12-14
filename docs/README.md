@@ -43,6 +43,6 @@ Upload video (+ kit away/home)
 └────────────────────────┬──────────────────────────────┘
                          ▼
               Dashboard (Next.js)
-   Overview · Match Videos · Brand Insights
+   Overview · Match Videos · Brand Insights · Commercial Insights
    Analytics Report (PDF) · Body Segmentation (3D)
 ```

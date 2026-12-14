@@ -6,6 +6,8 @@ enabled for the AI-percentage computation.
 """
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -95,6 +97,21 @@ def put_ai_criteria(
 
 class AiAdjustIn(BaseModel):
     weight: float
+
+
+class ValuationIn(BaseModel):
+    method: Literal["visibility", "qi"]
+
+
+@router.get("/valuation")
+def get_valuation(session: Session = Depends(get_session)) -> dict:
+    """How values are computed from exposure (design/20)."""
+    return {"method": SettingsRepository(session).get_valuation_method()}
+
+
+@router.put("/valuation")
+def put_valuation(body: ValuationIn, session: Session = Depends(get_session)) -> dict:
+    return {"method": SettingsRepository(session).set_valuation_method(body.method)}
 
 
 @router.get("/ai-adjust")

@@ -60,6 +60,7 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
             "audience_source": getattr(job, "audience_source", "") or "",
             "currency": getattr(job, "currency", None) or settings.default_currency,
             "kit": getattr(job, "kit", None) or "away",
+            "match_info": getattr(job, "match_info", None) or {},
             "team_refs_key": getattr(job, "team_refs_key", None),
         }
 
@@ -221,6 +222,8 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
                 # Box geometry as shares of the frame (design/12): centre and area.
                 "cx": round(d.cx / max(1, d.frame_w), 4),
                 "cy": round(d.cy / max(1, d.frame_h), 4),
+                # short side of the box / frame height: "clearly visible" (design/12, 18)
+                "side": round(min(d.xyxy[2] - d.xyxy[0], d.xyxy[3] - d.xyxy[1]) / max(1, d.frame_h), 4),
                 "area": round(d.area / max(1.0, d.frame_w * d.frame_h), 6),
                 "sharp": None if d.f_sharp is None else round(d.f_sharp, 1),
             }
@@ -389,6 +392,7 @@ def run_analysis(job_id: str, progress_cb: ProgressCb | None = None) -> None:
             detection_timeline=timeline.build_detection_timeline(timeline_dets, timeline_fps),
             frames_analyzed=n,
         )
+        result["matchInfo"] = ctx["match_info"]  # design/17: places the match in a season
         result["previewAvailable"] = preview_key is not None
         result["bodysegAvailable"] = bodyseg_key is not None
         result["bodysegGroups"] = bodyseg_groups

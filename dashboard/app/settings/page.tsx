@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Nav from '@/components/nav'
+import ValuationMethodPicker from '@/components/valuation-method'
 import {
   getLocations, saveLocations, getAnchors, getBrands,
   getAiCriteriaOptions, getAiCriteria, saveAiCriteria,
@@ -145,6 +146,10 @@ export default function SettingsPage() {
         )}
 
         {/* ── Location taxonomy + mapping ────────────────────────────── */}
+        <Section title="Valuation method">
+          <ValuationMethodPicker />
+        </Section>
+
         <Section title="Locations — Mapping & Human %">
           <div style={{ background: 'var(--c-panel)', border: '1px solid var(--c-wire)', borderRadius: 10, overflow: 'hidden' }}>
             <div style={{ overflowX: 'auto' }}>

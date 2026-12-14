@@ -51,6 +51,8 @@ class Job(Base):
     audience_source: Mapped[str] = mapped_column(String(256), default="")
     # Currency of cpm_base and therefore of every EMV value (design/08 W9).
     currency: Mapped[str] = mapped_column(String(8), default="GBP")
+    # Optional match details (schemas.MatchInfo): competition, season, round, ...
+    match_info: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Which target-team kit this match uses (drives the team filter's
     # reference bootstrap): "away" (black) or "home" (white).
     kit: Mapped[str] = mapped_column(String(16), default="away")

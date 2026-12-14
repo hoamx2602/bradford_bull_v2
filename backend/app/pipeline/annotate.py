@@ -79,12 +79,10 @@ class _PreviewStabilizer:
         self._next_id = 1
         self._prev_gray = None
 
-    def _flow(self, gray, box) -> tuple[float, float] | None:
-        """Median LK displacement of corner points inside `box`, or None."""
+    def _corners(self, box):
+        """Trackable corner points inside `box` on the previous frame, or None."""
         prev = self._prev_gray
-        if prev is None or gray is None or prev.shape != gray.shape:
-            return None
-        H, W = gray.shape[:2]
+        H, W = prev.shape[:2]
         x1, y1, x2, y2 = (int(round(v)) for v in box)
         x1, y1 = max(0, x1), max(0, y1)
         x2, y2 = min(W, x2), min(H, y2)
@@ -94,23 +92,44 @@ class _PreviewStabilizer:
                                       qualityLevel=0.01, minDistance=2)
         if pts is None or len(pts) < 3:
             return None
-        pts = pts + np.array([[x1, y1]], dtype=np.float32)
+        return pts + np.array([[x1, y1]], dtype=np.float32)
+
+    def _flows(self, gray, boxes) -> list[tuple[float, float] | None]:
+        """Median LK displacement of the corner points inside each box, or None.
+
+        One optical-flow call for all boxes: points are tracked independently, and
+        each call builds the pyramids of the whole frame again, so a call per box
+        took twice as long as the detector on a frame with a dozen logos.
+        """
+        prev = self._prev_gray
+        out: list[tuple[float, float] | None] = [None] * len(boxes)
+        if prev is None or gray is None or prev.shape != gray.shape:
+            return out
+        found = [(i, pts) for i, box in enumerate(boxes) if (pts := self._corners(box)) is not None]
+        if not found:
+            return out
+        pts = np.concatenate([p for _, p in found])
         nxt, st, _ = cv2.calcOpticalFlowPyrLK(prev, gray, pts, None,
                                              winSize=(15, 15), maxLevel=3)
         if nxt is None:
-            return None
-        ok = st.ravel() == 1
-        if ok.sum() < 3:
-            return None
-        d = (nxt[ok] - pts[ok]).reshape(-1, 2)
-        return float(np.median(d[:, 0])), float(np.median(d[:, 1]))
+            return out
+        move, ok = (nxt - pts).reshape(-1, 2), st.ravel() == 1
+        at = 0
+        for i, p in found:
+            part = slice(at, at + len(p))
+            at += len(p)
+            d = move[part][ok[part]]
+            if len(d) >= 3:
+                out[i] = float(np.median(d[:, 0])), float(np.median(d[:, 1]))
+        return out
 
-    def _predict(self, tr: dict, gray) -> tuple:
+    def _predict(self, gray) -> list[tuple]:
         # Measured on 1080p highlights: after 4 missed frames flow is off by
         # ~0.04 logo-widths, a frozen box by ~0.3. Constant velocity was no
         # better than frozen, so without usable flow the box simply stays.
-        f = self._flow(gray, tr["box"])
-        return _shift(tr["box"], *f) if f is not None else tr["box"]
+        boxes = [tr["box"] for tr in self._tracks]
+        return [_shift(box, *f) if f is not None else box
+                for box, f in zip(boxes, self._flows(gray, boxes))]
 
     def _score(self, det: Detection, tr: dict, pred) -> float:
         """> 0 when `det` can continue track `tr`, predicted at `pred`."""
@@ -129,7 +148,7 @@ class _PreviewStabilizer:
     def step(self, dets: list[Detection], t: float, frame=None) -> list[Detection]:
         gray = (cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                 if frame is not None and frame.ndim == 3 else frame)
-        preds = [self._predict(tr, gray) for tr in self._tracks]
+        preds = self._predict(gray)
 
         # Greedy match on the predicted boxes, best continuation first.
         pairs = []
@@ -226,17 +245,24 @@ def render_preview(
     stabilize: bool = False,
     coast: int = 4,
     min_hits: int = 2,
+    detect_every: int = 1,
 ) -> tuple[Path | None, list[Detection]]:
     """Detect + draw on every frame at native fps. Returns (path, all detections).
 
     The returned detections (with timestamps) drive the per-brand timeline so it
     matches the boxes exactly. When `stabilize` is set, boxes are temporally
     smoothed (tracked + brand-voted + coasted) so they don't flicker.
+
+    `detect_every` > 1 (needs `stabilize`) runs the detector on every n-th frame
+    only; in between, boxes follow the picture under them.
     """
     if fps <= 0 or width <= 0 or height <= 0:
         return None, []
 
-    stab = _PreviewStabilizer(coast=coast, min_hits=min_hits) if stabilize else None
+    step = max(1, detect_every) if stabilize else 1
+    # One missed detection must not drop a box, so it is held for two steps.
+    stab = (_PreviewStabilizer(coast=max(coast, 2 * step - 1) if step > 1 else coast, min_hits=min_hits)
+            if stabilize else None)
 
     scale = min(1.0, max_width / width)
     ow, oh = int(round(width * scale)), int(round(height * scale))
@@ -262,9 +288,8 @@ def render_preview(
             if not ok:
                 break
             t = i / fps
+            dets = detect_fn(frame, t, detect_imgsz) if i % step == 0 else []
             i += 1
-
-            dets = detect_fn(frame, t, detect_imgsz)
             if stab is not None:
                 dets = stab.step(dets, t, frame)
             all_dets.extend(dets)

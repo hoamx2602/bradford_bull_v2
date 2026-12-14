@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/nav'
+import MatchInfoFields from '@/components/match-info-fields'
 import ClusterPicker, {
   clusterCounts, expandClusterAssignments, initClusterLabels, swapClusterLabels,
   type ClusterLabel,
@@ -14,6 +15,7 @@ import {
   buildTeamRefs, clusterRefCrops, createJob, extractRefCrops, uploadVideo,
   type RefCluster, type RefCrop,
 } from '@/lib/api'
+import type { MatchInfo } from '@/lib/types'
 
 const PLACEMENTS = [
   { value: 'live-tv', label: 'Live Broadcast TV', mult: 1.0 },
@@ -41,6 +43,7 @@ export default function UploadPage() {
   // No default CPM (design/08 §8): the channel's own rate, in the chosen currency.
   const [cpm, setCpm] = useState('')
   const [kit, setKit] = useState('away')
+  const [matchInfo, setMatchInfo] = useState<MatchInfo>({})
 
   const [busy, setBusy] = useState<'' | 'upload' | 'submit'>('')
   const [error, setError] = useState<string | null>(null)
@@ -84,6 +87,7 @@ export default function UploadPage() {
     currency,
     audienceSource: audienceSource.trim(),
     kit,
+    matchInfo,
   })
 
   const canContinue = !!(file && eventName.trim() && audience && parseInt(audience) >= 0 && audienceSource.trim()
@@ -328,6 +332,14 @@ export default function UploadPage() {
                     <polyline points="6 9 12 15 18 9" />
                   </svg>
                 </div>
+              </div>
+
+              <div>
+                <label style={label}>Match details (optional)</label>
+                <p style={{ color: 'var(--c-dim)', fontSize: 12, margin: '0 0 10px' }}>
+                  Used by Commercial Insights to compare seasons, channels and results. You can add them later.
+                </p>
+                <MatchInfoFields value={matchInfo} onChange={setMatchInfo} />
               </div>
             </div>
 

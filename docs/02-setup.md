@@ -1,7 +1,7 @@
 # 2. Cài đặt & chạy
 
 Hai môi trường đã được test: **macOS Apple Silicon (M4, MPS)** và
-**Windows + NVIDIA RTX (CUDA 12.8)**. Code chung — chỉ khác `.env`.
+**Windows + NVIDIA RTX (CUDA)**. Code chung — chỉ khác `.env`.
 
 ## Yêu cầu chung
 
@@ -25,6 +25,11 @@ pip install -e . -e ".[team]"
 :: 3. Kiểm tra GPU
 python -c "import torch; print(torch.cuda.get_device_name(0))"
 ```
+
+> `pip install torch` không kèm `--index-url` trên Windows cài **bản CPU**: mọi thứ vẫn chạy
+> nhưng rất chậm và không báo lỗi. Với env `bradford_bulls_rfdetr` (Python 3.12, driver 596) bộ
+> đã chạy được ngày 2026-12-12 là:
+> `pip install --no-deps torch==2.15.0+cu132 torchvision==0.29.1+cu132 --index-url https://download.pytorch.org/whl/cu132`.
 
 `.env` (tạo file `backend/.env`):
 
@@ -73,6 +78,10 @@ cd backend
 uvicorn app.main:create_app --factory --reload --port 8000
 ```
 
+Trên Windows, bấm chuột vào cửa sổ console cổ điển sẽ bắt đầu bôi đen (QuickEdit) và chặn mọi
+lệnh ghi log, nên server đứng im dù cổng vẫn mở. Server tự tắt QuickEdit lúc khởi động
+(`app/console.py`). Nếu vẫn gặp, bấm Esc trong cửa sổ đó.
+
 ## Chạy frontend
 
 ```bash
@@ -82,7 +91,8 @@ npm run dev          # http://localhost:3000
 ```
 
 Frontend trỏ backend qua `NEXT_PUBLIC_API_URL` (mặc định `http://localhost:8000`).
-Không có backend → dashboard tự fallback mock data để demo UI.
+Không có backend → dashboard hiện mock data kèm lý do (chưa chạy / chạy nhưng không trả lời /
+chưa có video nào) và tự kết nối lại mỗi 5 giây.
 
 ## Âm thanh video output
 

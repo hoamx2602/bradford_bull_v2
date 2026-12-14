@@ -14,6 +14,14 @@ import type {
   RegistryCandidates,
   ClubUploadResult,
   ClubArtefacts,
+  MatchInfo,
+  MatchCommercial,
+  SeasonCommercial,
+  KitLayout,
+  KitRef,
+  KitSection,
+  PictureBox,
+  SegmentList, StoredVideo, DeleteResult,
 } from './types'
 
 export const API_BASE =
@@ -29,6 +37,7 @@ export interface UploadMeta {
   // Target-team kit worn in this match — drives the team filter's reference
   // bootstrap on the backend. "away" (black) | "home" (white).
   kit: string
+  matchInfo?: MatchInfo
 }
 
 export interface JobStatus {
@@ -70,6 +79,11 @@ export async function uploadVideo(
   return asJson(res)
 }
 
+/** Blank fields are left out: the backend treats a missing detail as unknown. */
+function cleanMatchInfo(info: MatchInfo): MatchInfo {
+  return Object.fromEntries(Object.entries(info).filter(([, v]) => v)) as MatchInfo
+}
+
 /** Create + enqueue an analysis job. `source` is either a fresh File (one-shot
  *  legacy path) or a JobSource referencing an already-uploaded video. */
 export async function createJob(
@@ -91,6 +105,7 @@ export async function createJob(
   form.append('currency', meta.currency || 'GBP')
   form.append('audienceSource', meta.audienceSource || '')
   form.append('kit', meta.kit || 'away')
+  form.append('matchInfo', JSON.stringify(cleanMatchInfo(meta.matchInfo ?? {})))
 
   const res = await fetch(`${API_BASE}/api/jobs`, { method: 'POST', body: form })
   return asJson(res)
@@ -102,6 +117,16 @@ export async function getJob(id: string): Promise<JobStatus> {
 
 export async function listAnalyses(): Promise<MatchEntry[]> {
   return asJson(await fetch(`${API_BASE}/api/analyses`))
+}
+
+/** Why the dashboard has no data: nothing listens, it listens but does not answer, or it is fine. */
+export async function backendState(): Promise<'ok' | 'silent' | 'down'> {
+  try {
+    const res = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(8000) })
+    return res.ok ? 'ok' : 'down'
+  } catch (e) {
+    return e instanceof DOMException && e.name === 'TimeoutError' ? 'silent' : 'down'
+  }
 }
 
 export async function getAnalysis(id: string): Promise<AnalysisResult> {
@@ -125,9 +150,9 @@ export function csvUrl(id: string): string {
   return `${API_BASE}/api/analyses/${id}/export.csv`
 }
 
-/** Annotated preview video (logo boxes drawn) for an analysis. */
-export function videoUrl(id: string): string {
-  return `${API_BASE}/api/analyses/${id}/video`
+/** Excel report of one match, served as a download. */
+export function reportUrl(id: string): string {
+  return `${API_BASE}/api/analyses/${id}/report.xlsx`
 }
 
 /** Body-part segmentation overlay video (DensePose) for an analysis. */
@@ -363,4 +388,101 @@ export async function buildArtefacts(club: string): Promise<ClubArtefacts> {
 export function artefactReviewUrl(club: string, builtAt?: string): string {
   // builtAt busts the browser cache after a rebuild
   return `${API_BASE}/api/registry/clubs/${encodeURIComponent(club)}/artefacts/review.jpg${builtAt ? `?v=${encodeURIComponent(builtAt)}` : ''}`
+}
+
+// ── Logo segments (design/18) ──────────────────────────────────────────────
+export async function getSegments(id: string): Promise<SegmentList> {
+  return asJson(await fetch(`${API_BASE}/api/analyses/${id}/segments`))
+}
+
+export async function renderAllSegments(id: string): Promise<{ queued: number }> {
+  return asJson(await fetch(`${API_BASE}/api/analyses/${id}/segments/render`, { method: 'POST' }))
+}
+
+export async function renderSegment(id: string, segmentId: string): Promise<{ status: string }> {
+  return asJson(await fetch(`${API_BASE}/api/analyses/${id}/segments/${segmentId}/render`, { method: 'POST' }))
+}
+
+export function segmentClipUrl(id: string, segmentId: string, download = false): string {
+  return `${API_BASE}/api/analyses/${id}/segments/${segmentId}/clip${download ? '?download=true' : ''}`
+}
+
+export function segmentThumbUrl(id: string, segmentId: string): string {
+  return `${API_BASE}/api/analyses/${id}/segments/${segmentId}/thumb`
+}
+
+// ── Commercial insights (design/17) ────────────────────────────────────────
+export async function getMatchCommercial(id: string): Promise<MatchCommercial> {
+  return asJson(await fetch(`${API_BASE}/api/analyses/${id}/commercial`))
+}
+
+export async function getSeasonCommercial(season: string, competition: string, kit: string): Promise<SeasonCommercial> {
+  const q = new URLSearchParams({ season, competition, kit })
+  return asJson(await fetch(`${API_BASE}/api/commercial/season?${q}`))
+}
+
+export async function saveMatchInfo(id: string, info: MatchInfo): Promise<MatchInfo> {
+  const res = await fetch(`${API_BASE}/api/analyses/${id}/match-info`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cleanMatchInfo(info)),
+  })
+  return asJson(res)
+}
+
+// ── Kit pictures and sections (design/19) ──────────────────────────────────
+type KitId = Pick<KitRef, 'validFrom' | 'kit'>
+const kitUrl = (k: KitId) => `${API_BASE}/api/kits/${k.validFrom}/${encodeURIComponent(k.kit)}`
+
+export async function getKits(): Promise<{ club: string; kits: KitRef[] }> {
+  return asJson(await fetch(`${API_BASE}/api/kits`))
+}
+
+export async function getKitLayout(k: KitId): Promise<KitLayout> {
+  return asJson(await fetch(kitUrl(k)))
+}
+
+export async function saveKitLayout(k: KitId, body: { view: PictureBox; sections: KitSection[] }): Promise<KitLayout> {
+  return asJson(await fetch(kitUrl(k), {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }))
+}
+
+export async function resetKitLayout(k: KitId): Promise<KitLayout> {
+  return asJson(await fetch(kitUrl(k), { method: 'DELETE' }))
+}
+
+export function kitPictureUrl(validFrom: string | null, kit: string): string {
+  return `${kitUrl({ validFrom: validFrom ?? '', kit })}/picture`
+}
+
+export async function getStoredVideos(): Promise<StoredVideo[]> {
+  const r = await fetch(`${API_BASE}/api/cleanup/videos`, { cache: 'no-store' })
+  if (!r.ok) throw new Error(`Could not load the videos (${r.status})`)
+  return r.json()
+}
+
+/** Removes the analyses and their files for good. */
+export async function deleteVideos(ids: string[]): Promise<DeleteResult> {
+  const r = await fetch(`${API_BASE}/api/cleanup/videos/delete`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }),
+  })
+  if (!r.ok) throw new Error(`Delete failed (${r.status})`)
+  return r.json()
+}
+
+export type ValuationMethod = 'visibility' | 'qi'
+
+export async function getValuationMethod(): Promise<ValuationMethod> {
+  const r = await fetch(`${API_BASE}/api/settings/valuation`, { cache: 'no-store' })
+  if (!r.ok) throw new Error(`Could not load the valuation method (${r.status})`)
+  return (await r.json()).method
+}
+
+export async function saveValuationMethod(method: ValuationMethod): Promise<ValuationMethod> {
+  const r = await fetch(`${API_BASE}/api/settings/valuation`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method }),
+  })
+  if (!r.ok) throw new Error(`Could not save the valuation method (${r.status})`)
+  return (await r.json()).method
 }

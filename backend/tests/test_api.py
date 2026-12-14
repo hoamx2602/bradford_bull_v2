@@ -62,6 +62,7 @@ def test_upload_poll_fetch(client, synthetic_video):
                 "cpmBase": "22",
                 "currency": "gbp",
                 "audienceSource": "BARB 4-screen, test",
+                "matchInfo": '{"competition": "Super League", "matchDate": "2026-03-01", "opponent": " Leeds "}',
             },
         )
     assert r.status_code == 201, r.text
@@ -97,6 +98,8 @@ def test_upload_poll_fetch(client, synthetic_video):
     assert a["metadata"]["placementMultiplier"] == 1.0
     assert a["metadata"]["currency"] == "GBP"                       # design/08 W9
     assert a["metadata"]["audienceSource"] == "BARB 4-screen, test"   # design/08 W2
+    assert a["matchInfo"] == {"competition": "Super League", "season": "2026", "opponent": "Leeds",
+                              "matchDate": "2026-03-01"}             # design/17
     assert a["detector"]["backend"] == "stub"  # orchestrator records provenance
     assert a["screenSummary"]["total"] == 0 and a["screenSummary"]["brands"] == []
     assert {f["code"] for f in a["health"]} >= {"no_detections"}      # design/09: silent failure flagged

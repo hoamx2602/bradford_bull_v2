@@ -14,9 +14,49 @@ kits:
   home:
     name: Home (white)
     images: [{file: kits/home.jpg, views: [front, back]}]
+    # Boxes on the picture [x, y, width, height], fractions (design/19). The Kit Setup
+    # page of the dashboard saves its own copy in the database and wins over this one.
+    layout:
+      view: [0.075, 0.1, 0.85, 0.785]
+      sections:
+        - {name: Jersey Front, box: [0.1664, 0.3732, 0.1490, 0.0998], slots: [chest_main]}
+        - {name: Front Collar, box: [0.1646, 0.1983, 0.1481, 0.0320], slots: [collar_front_r, collar_front_l]}
+        - {name: Chest, box: [0.1638, 0.2623, 0.0488, 0.0308], slots: [chest_upper_r]}
+        - {name: Kit Maker, box: [0.2195, 0.3202, 0.0401, 0.0394], slots: [chest_upper_centre]}
+        - {name: Right Sleeve, box: [0.0923, 0.2648, 0.0375, 0.0517], slots: [shoulder_r]}
+        - {name: Shorts Front, box: [0.2840, 0.7882, 0.0653, 0.0702], slots: [shorts_front_l]}
+        - {name: Back Collar, box: [0.7352, 0.1490, 0.0453, 0.0382], slots: [collar_back]}
+        - {name: Jersey Back Top, box: [0.7195, 0.1897, 0.0810, 0.0480], slots: [back_upper]}
+        - {name: Jersey Back Bottom, box: [0.7099, 0.4557, 0.0993, 0.1022], slots: [back_lower]}
+        - {name: Left Sleeve Top, box: [0.6115, 0.2771, 0.0270, 0.0357], slots: [shoulder_l]}
+        - {name: Left Sleeve Bottom, box: [0.6080, 0.3165, 0.0305, 0.0443], slots: [sleeve_l]}
+        - {name: Shorts Back Bottom Left, box: [0.6585, 0.7943, 0.0505, 0.0690], slots: [shorts_back_l]}
+        - {name: Shorts Back Bottom Right, box: [0.7988, 0.8103, 0.0610, 0.0443], slots: [shorts_back_r]}
+        - {name: Shorts Back, box: [0.7021, 0.6847, 0.1185, 0.0727], slots: [shorts_back_upper]}
+        - {name: Socks Top, box: [0.4355, 0.2993, 0.1246, 0.0517], slots: [sock_upper]}
+        - {name: Socks Bottom, box: [0.4416, 0.6170, 0.1254, 0.0320], slots: [sock_lower]}
   away:
     name: Away (black)
     images: [{file: kits/away.jpg, views: [front, back]}]
+    layout:
+      view: [0.075, 0.1, 0.85, 0.785]
+      sections:
+        - {name: Jersey Front, box: [0.1646, 0.3559, 0.1542, 0.0677], slots: [chest_main]}
+        - {name: Front Collar, box: [0.1672, 0.1958, 0.1490, 0.0320], slots: [collar_front_r, collar_front_l]}
+        - {name: Chest, box: [0.1638, 0.2463, 0.0488, 0.0320], slots: [chest_upper_r]}
+        - {name: Kit Maker, box: [0.2239, 0.2463, 0.0357, 0.0333], slots: [chest_upper_centre]}
+        - {name: Right Sleeve, box: [0.1002, 0.2254, 0.0357, 0.0493], slots: [shoulder_r]}
+        - {name: Shorts Front, box: [0.2875, 0.7697, 0.0645, 0.0690], slots: [shorts_front_l]}
+        - {name: Back Collar, box: [0.7369, 0.1687, 0.0436, 0.0357], slots: [collar_back]}
+        - {name: Jersey Back Top, box: [0.7221, 0.2057, 0.0767, 0.0468], slots: [back_upper]}
+        - {name: Jersey Back Bottom, box: [0.7117, 0.4606, 0.0958, 0.0985], slots: [back_lower]}
+        - {name: Left Sleeve Top, box: [0.6237, 0.2266, 0.0270, 0.0382], slots: [shoulder_l]}
+        - {name: Left Sleeve Bottom, box: [0.6167, 0.2672, 0.0296, 0.0431], slots: [sleeve_l]}
+        - {name: Shorts Back Bottom Left, box: [0.6524, 0.7672, 0.0488, 0.0677], slots: [shorts_back_l]}
+        - {name: Shorts Back Bottom Right, box: [0.8066, 0.7943, 0.0610, 0.0419], slots: [shorts_back_r]}
+        - {name: Shorts Back, box: [0.7021, 0.6847, 0.1185, 0.0727], slots: [shorts_back_upper]}
+        - {name: Socks Top, box: [0.4355, 0.2993, 0.1246, 0.0517], slots: [sock_upper]}
+        - {name: Socks Bottom, box: [0.4416, 0.6170, 0.1254, 0.0320], slots: [sock_lower]}
 extra_slots:
   # Both sock logos sit outside the league drawing (which allows one rear sock patch).
   # Which pair on the sheet is front and which is back is not readable from it;

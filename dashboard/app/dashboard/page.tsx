@@ -1,65 +1,25 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/nav'
 import MatchSelector from '@/components/dashboard/match-selector'
-import VideoGallery from '@/components/dashboard/video-gallery'
 import ExposureLineChart from '@/components/dashboard/exposure-line-chart'
 import ExposurePieChart from '@/components/dashboard/exposure-pie-chart'
 import BodySegmentation3D from '@/components/dashboard/body-segmentation-3d'
-import DetectionPlayer from '@/components/dashboard/detection-player'
-import LogoTable from '@/components/dashboard/logo-table'
-import LocationTable from '@/components/dashboard/location-table'
-import { DonutChart, TrendChart, HeatmapGrid, RadarChart, ScatterChart, colorAt } from '@/components/dashboard/charts'
+import CommercialInsights from '@/components/dashboard/commercial-insights'
+import Overview from '@/components/dashboard/overview'
+import MatchVideos from '@/components/dashboard/match-videos'
+import BrandInsights from '@/components/dashboard/brand-insights'
+import { KpiCard, Section } from '@/components/dashboard/ui'
+import { DonutChart, TrendChart, HeatmapGrid, ScatterChart, colorAt } from '@/components/dashboard/charts'
 import { MOCK_RESULT, MOCK_MATCHES, getBrandColor } from '@/lib/mock-data'
-import { listAnalyses, bodysegVideoUrl, teamdetVideoUrl, updateAnalysis } from '@/lib/api'
+import { API_BASE, backendState, listAnalyses, bodysegVideoUrl, updateAnalysis } from '@/lib/api'
 import {
-  formatCurrency, formatDate, formatNumber, formatSeconds,
+  formatCurrency, formatDate, formatSeconds,
   exportCSV, exportPDF, aggregateBrands, filterMatches, setDisplayCurrency, currencyOf,
 } from '@/lib/utils'
 import type { AnalysisResult, EventMeta, MatchEntry } from '@/lib/types'
-
-function Section({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section style={{ marginBottom: 32 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
-        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--c-dim)' }}>
-          {title}
-        </div>
-        <div style={{ flex: 1, height: 1, background: 'var(--c-wire)' }} />
-        {right}
-      </div>
-      {children}
-    </section>
-  )
-}
-
-function KpiCard({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent?: boolean }) {
-  return (
-    <div style={{
-      background: 'var(--c-panel)',
-      border: '1px solid var(--c-wire)',
-      borderRadius: 10,
-      padding: '20px 24px',
-    }}>
-      <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--c-dim)', marginBottom: 10 }}>
-        {label}
-      </div>
-      <div className="num" style={{
-        fontSize: 32,
-        fontWeight: 700,
-        letterSpacing: '-0.02em',
-        color: accent ? 'var(--c-spark)' : 'var(--c-ink)',
-        lineHeight: 1,
-        marginBottom: sub ? 6 : 0,
-      }}>
-        {value}
-      </div>
-      {sub && <div style={{ fontSize: 12, color: 'var(--c-ghost)' }}>{sub}</div>}
-    </div>
-  )
-}
 
 // Horizontal labelled bar — used for match comparison + share-of-voice rows.
 function BarRow({ rank, label, sub, value, frac, onClick }: {
@@ -133,21 +93,8 @@ export default function DashboardPage() {
   const [result, setResult] = useState<AnalysisResult>(MOCK_RESULT)
   const [usingBackend, setUsingBackend] = useState(false)
 
-  // Videos tab — search + date filters + sort
-  const [vidQuery, setVidQuery] = useState('')
-  const [vidFrom, setVidFrom] = useState('')
-  const [vidTo, setVidTo] = useState('')
-  const [vidSort, setVidSort] = useState<'date' | 'emv' | 'duration'>('date')
-
-  // Inline rename of the selected match (event + video name)
-  const [editingNames, setEditingNames] = useState(false)
-  const [draftEvent, setDraftEvent] = useState('')
-  const [draftVideo, setDraftVideo] = useState('')
-  const [savingNames, setSavingNames] = useState(false)
-  const [nameError, setNameError] = useState('')
-
-  // Brand Insights tab — selected brand key (null = auto: top brand)
-  const [insightBrand, setInsightBrand] = useState<string | null>(null)
+  // Match Videos tab: nothing is shown until a match is chosen.
+  const [picked, setPicked] = useState<string | null>(null)
 
   // Analytics tab — report scope filters
   const [scopeId, setScopeId] = useState<string>('all')
@@ -155,10 +102,17 @@ export default function DashboardPage() {
   const [repFrom, setRepFrom] = useState('')
   const [repTo, setRepTo] = useState('')
 
-  // Load real analyses from the backend; fall back to mock data if unavailable.
+  // Load real analyses from the backend, retrying until it answers; demo data
+  // stays on screen meanwhile, with the reason (`backend`).
+  const [backend, setBackend] = useState<'checking' | 'ok' | 'silent' | 'down'>('checking')
   useEffect(() => {
     let cancelled = false
-    ;(async () => {
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const connect = async () => {
+      const state = await backendState()
+      if (cancelled) return
+      setBackend(state)
+      if (state !== 'ok') { retry = setTimeout(connect, 5000); return }
       try {
         const list = await listAnalyses()
         if (cancelled || list.length === 0) return
@@ -171,12 +125,16 @@ export default function DashboardPage() {
         setSelectedMatchId(chosen.id)
         setResult(chosen.result)
         // Deep link from upload flow: land on the video detail, not the portfolio.
-        if (params.get('analysis')) setActiveTab('videos')
+        if (params.get('analysis')) { setActiveTab('videos'); setPicked(chosen.id) }
+        if (params.get('tab') === 'commercial') setActiveTab('commercial')
       } catch {
-        // Backend unreachable — keep mock data + the localStorage meta merge below.
+        if (cancelled) return
+        setBackend('down')
+        retry = setTimeout(connect, 5000)
       }
-    })()
-    return () => { cancelled = true }
+    }
+    connect()
+    return () => { cancelled = true; clearTimeout(retry) }
   }, [])
 
   // When match selection changes, update the result.
@@ -220,92 +178,21 @@ export default function DashboardPage() {
     return { totalEmv, totalFootage, totalQuality, brands, totalSegments, avgVis }
   }, [matches])
 
-  // ── Videos tab ──────────────────────────────────────────────────────
-  // A search or date range is what reveals the back-catalogue; with none
-  // active the gallery shows only the single most recent recording.
-  const hasVidFilter = !!(vidQuery.trim() || vidFrom || vidTo)
-  const filteredMatches = useMemo(() => {
-    // Collapse to the latest recording only for REAL data; on demo data show
-    // the whole set so it's obviously the sample, not a stray "latest match".
-    if (!hasVidFilter && usingBackend) {
-      // Default: the newest recording, plus whatever is currently selected (so
-      // jumping here from another tab still shows that match in the gallery).
-      const newest = [...matches].sort(
-        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0]
-      const sel = matches.find(m => m.id === selectedMatchId)
-      const out: MatchEntry[] = []
-      if (newest) out.push(newest)
-      if (sel && sel.id !== newest?.id) out.push(sel)
-      return out
-    }
-    const list = filterMatches(matches, vidQuery, vidFrom, vidTo)
-    const cmp: Record<typeof vidSort, (a: MatchEntry, b: MatchEntry) => number> = {
-      date: (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
-      emv: (a, b) => b.totalEmv - a.totalEmv,
-      duration: (a, b) => b.durationSeconds - a.durationSeconds,
-    }
-    return [...list].sort(cmp[vidSort])
-  }, [matches, usingBackend, hasVidFilter, vidQuery, vidFrom, vidTo, vidSort, selectedMatchId])
-  const selectedMatch = matches.find(m => m.id === selectedMatchId)
+  // ── Match Videos tab ────────────────────────────────────────────────
+  // Choosing a match also makes it the one the other tabs open on.
+  const openMatch = (id: string) => { setPicked(id); setSelectedMatchId(id); setActiveTab('videos') }
 
-  // Picking a video in the gallery should bring its player into view — the
-  // detail (player + timeline) lives below the grid, so scroll to it.
-  const detailRef = useRef<HTMLDivElement>(null)
-  const selectAndView = (id: string) => {
-    setSelectedMatchId(id)
-    requestAnimationFrame(() =>
-      detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-  }
-
-  // ── Rename selected match ───────────────────────────────────────────
-  const startEditNames = () => {
-    setDraftEvent(result.eventName)
-    setDraftVideo(result.videoName)
-    setNameError('')
-    setEditingNames(true)
-  }
-  // Shared rename: persists to the backend (when connected) and updates the
-  // match list + the open detail in place. Used by both the detail-header form
-  // and the per-card rename button in the gallery.
-  const renameMatch = async (matchId: string, patch: { eventName?: string; videoName?: string }) => {
+  // Persists to the backend (when connected) and updates the list and open match.
+  const renameMatch = async (matchId: string, eventName: string) => {
     const target = matches.find(m => m.id === matchId)
-    if (!target) return
-    const ev = patch.eventName?.trim() || ''
-    const vn = patch.videoName?.trim() || ''
-    if (!ev && !vn) return
-    if (usingBackend) await updateAnalysis(target.result.id, { eventName: ev, videoName: vn })
-    const apply = (r: AnalysisResult): AnalysisResult =>
-      ({ ...r, eventName: ev || r.eventName, videoName: vn || r.videoName })
-    setMatches(ms => ms.map(m => m.id === matchId
-      ? { ...m, eventName: ev || m.eventName, videoName: vn || m.videoName, result: apply(m.result) }
-      : m))
-    setResult(r => r.id === target.result.id ? apply(r) : r)
-  }
-
-  const saveNames = async () => {
-    if (!draftEvent.trim() && !draftVideo.trim()) { setEditingNames(false); return }
-    setSavingNames(true)
-    setNameError('')
-    try {
-      await renameMatch(selectedMatchId, { eventName: draftEvent, videoName: draftVideo })
-      setEditingNames(false)
-    } catch (e) {
-      setNameError(e instanceof Error ? e.message : 'Could not save')
-    } finally {
-      setSavingNames(false)
-    }
+    const name = eventName.trim()
+    if (!target || !name) return
+    if (usingBackend) await updateAnalysis(target.result.id, { eventName: name })
+    setMatches(ms => ms.map(m => (m.id === matchId ? { ...m, eventName: name, result: { ...m.result, eventName: name } } : m)))
+    setResult(r => (r.id === target.result.id ? { ...r, eventName: name } : r))
   }
 
   // ── Shared chart data ───────────────────────────────────────────────
-  // Chronological match order for every trend chart x-axis.
-  const chronoMatches = useMemo(
-    () => [...matches].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()),
-    [matches],
-  )
-  const chronoLabels = useMemo(
-    () => chronoMatches.map(m => new Date(m.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })),
-    [chronoMatches],
-  )
   // Stable colour per brand across all portfolio views (index in EMV ranking).
   const brandColor = useMemo(() => {
     const map = new Map<string, string>()
@@ -361,8 +248,6 @@ export default function DashboardPage() {
     return { ...scopeResult, logos: scopeResult.logos.filter(l => (l.class || l.name) === brandKey) }
   }, [scopeResult, brandKey])
 
-  const totalSegments = result.logos.reduce((s, l) => s + l.segmentCount, 0)
-
   const ExportBtn = (
     <button
       onClick={() => exportCSV(result)}
@@ -392,7 +277,7 @@ export default function DashboardPage() {
   // Set during render so every formatter below uses it (single dashboard page;
   // values that belong to one match pass that match's currency explicitly).
   setDisplayCurrency(
-    activeTab === 'videos' || activeTab === 'body' ? currencyOf([result])
+    activeTab === 'body' ? currencyOf([result])
       : activeTab === 'analytics' ? currencyOf(scopeMatches.map(m => m.result))
         : currencyOf(matches.map(m => m.result)),
   )
@@ -418,6 +303,12 @@ export default function DashboardPage() {
               <span>{formatSeconds(portfolio.totalFootage)} of footage</span>
               <span style={{ color: 'var(--c-wire-s)' }}>·</span>
               <span>{portfolio.brands.length} brands tracked</span>
+              {matches[0]?.result.metadata.valuationMethod === 'qi' && (
+                <>
+                  <span style={{ color: 'var(--c-wire-s)' }}>·</span>
+                  <a href="/settings" style={{ color: 'var(--c-spark)', fontWeight: 600 }}>Values: QI</a>
+                </>
+              )}
               {!usingBackend && (
                 <>
                   <span style={{ color: 'var(--c-wire-s)' }}>·</span>
@@ -455,9 +346,12 @@ export default function DashboardPage() {
           }}>
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#e08585', flexShrink: 0 }} />
             <div>
-              <b>Showing demo data.</b> The analysis backend isn’t reachable, so these aren’t your videos.
-              Start the backend (env <code>rfdetr</code>, <code>uvicorn app.main:app</code> at <code>localhost:8000</code>),
-              then reload to see your uploaded matches.
+              <b>Showing demo data, not your videos.</b>{' '}
+              {backend === 'checking' && <>Connecting to the analysis backend at <code>{API_BASE}</code>…</>}
+              {backend === 'down' && <>Nothing answers at <code>{API_BASE}</code>. Start the backend, this page connects by itself.</>}
+              {backend === 'silent' && <>The backend at <code>{API_BASE}</code> is running but does not answer. If you clicked
+                inside its console window, press Esc there; otherwise restart it.</>}
+              {backend === 'ok' && <>The backend is connected but has no analysed video yet. Upload one to start.</>}
             </div>
             <button onClick={() => location.reload()} style={{
               marginLeft: 'auto', flexShrink: 0, fontSize: 12, fontWeight: 600, padding: '7px 14px',
@@ -475,558 +369,18 @@ export default function DashboardPage() {
         {/* Tab content */}
         <div className="fade-scale-in" key={activeTab}>
 
-          {/* ═══════════════ OVERVIEW — PORTFOLIO DASHBOARD ═══════════════ */}
-          {activeTab === 'overview' && (
-            <>
-              {/* Portfolio KPIs */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 16, marginBottom: 36 }}>
-                <KpiCard
-                  label="Portfolio EMV"
-                  value={formatCurrency(portfolio.totalEmv)}
-                  sub={`across ${matches.length} matches`}
-                  accent
-                />
-                <KpiCard
-                  label="Brands Tracked"
-                  value={String(portfolio.brands.length)}
-                  sub={`${portfolio.totalSegments} total appearances`}
-                />
-                <KpiCard
-                  label="Quality Exposure"
-                  value={formatSeconds(portfolio.totalQuality)}
-                  sub="Visibility-weighted, all matches"
-                />
-                <KpiCard
-                  label="Avg Visibility"
-                  value={`${(portfolio.avgVis * 100).toFixed(0)}%`}
-                  sub="Exposure-weighted average"
-                />
-              </div>
+          {activeTab === 'overview' && <Overview matches={matches} onOpen={openMatch} />}
 
-              {/* EMV trend across matches — total + top brands */}
-              <Section title="EMV Trend">
-                <TrendChart
-                  xLabels={chronoLabels}
-                  format={v => formatCurrency(v)}
-                  yLabel="EMV per match"
-                  series={[
-                    {
-                      name: 'Total EMV',
-                      color: 'var(--c-spark)' as string,
-                      values: chronoMatches.map(m => m.totalEmv),
-                    },
-                    ...portfolio.brands.slice(0, 3).map(b => ({
-                      name: b.name,
-                      color: brandColor(b.key),
-                      values: chronoMatches.map(m => brandEmvIn(m, b.key)),
-                    })),
-                  ]}
-                />
-              </Section>
-
-              {/* Share of voice */}
-              <Section title="Share of Voice — Portfolio">
-                <DonutChart
-                  centerLabel="Portfolio EMV"
-                  format={v => formatCurrency(v)}
-                  data={[
-                    ...portfolio.brands.slice(0, 8).map(b => ({
-                      label: b.name, value: b.totalEmv, color: brandColor(b.key),
-                    })),
-                    ...(portfolio.brands.length > 8 ? [{
-                      label: 'Other',
-                      value: portfolio.brands.slice(8).reduce((s, b) => s + b.totalEmv, 0),
-                      color: '#52525B',
-                    }] : []),
-                  ]}
-                />
-              </Section>
-
-              {/* EMV by match */}
-              <Section title="EMV by Match">
-                <div style={{ background: 'var(--c-panel)', border: '1px solid var(--c-wire)', borderRadius: 10, padding: '10px 4px' }}>
-                  {[...matches].sort((a, b) => b.totalEmv - a.totalEmv).map(m => (
-                    <BarRow
-                      key={m.id}
-                      label={m.eventName}
-                      sub={`${formatDate(m.date)} · ${m.logoCount} brands`}
-                      value={formatCurrency(m.totalEmv, currencyOf([m.result]))}
-                      frac={portfolio.totalEmv ? m.totalEmv / Math.max(...matches.map(x => x.totalEmv)) : 0}
-                      onClick={() => { setSelectedMatchId(m.id); setActiveTab('videos') }}
-                    />
-                  ))}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--c-ghost)', padding: '10px 16px 0' }}>
-                  Click a match to open its detailed analysis.
-                </div>
-              </Section>
-
-              {/* Top brands across the portfolio */}
-              <Section title="Top Brands — All Matches">
-                <div style={{ background: 'var(--c-panel)', border: '1px solid var(--c-wire)', borderRadius: 10, padding: '10px 4px' }}>
-                  {portfolio.brands.slice(0, 10).map((b, i) => (
-                    <BarRow
-                      key={b.key}
-                      rank={i + 1}
-                      label={b.name}
-                      sub={`${formatSeconds(b.totalExposure)} on screen · ${b.matchCount} ${b.matchCount === 1 ? 'match' : 'matches'} · ${(b.avgVisibility * 100).toFixed(0)}% vis`}
-                      value={formatCurrency(b.totalEmv)}
-                      frac={portfolio.brands[0]?.totalEmv ? b.totalEmv / portfolio.brands[0].totalEmv : 0}
-                    />
-                  ))}
-                </div>
-              </Section>
-            </>
-          )}
-
-          {/* ═══════════════════════ VIDEOS TAB ════════════════════════ */}
           {activeTab === 'videos' && (
-            <>
-              <Section title="Match Recordings">
-                {/* Search + date filters */}
-                <div className="no-print" style={{
-                  display: 'flex', gap: 14, alignItems: 'flex-end', flexWrap: 'wrap',
-                  background: 'var(--c-panel)', border: '1px solid var(--c-wire)',
-                  borderRadius: 10, padding: '14px 16px', marginBottom: 20,
-                }}>
-                  <div style={{ flex: 1, minWidth: 220 }}>
-                    <label style={labelStyle}>Search</label>
-                    <input
-                      type="text"
-                      placeholder="Event or video name…"
-                      value={vidQuery}
-                      onChange={e => setVidQuery(e.target.value)}
-                      style={inputStyle}
-                    />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>From</label>
-                    <input type="date" value={vidFrom} onChange={e => setVidFrom(e.target.value)} style={inputStyle} />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>To</label>
-                    <input type="date" value={vidTo} onChange={e => setVidTo(e.target.value)} style={inputStyle} />
-                  </div>
-                  <div style={{ minWidth: 150 }}>
-                    <label style={labelStyle}>Sort By</label>
-                    <select value={vidSort} onChange={e => setVidSort(e.target.value as typeof vidSort)} style={inputStyle}>
-                      <option value="date">Newest first</option>
-                      <option value="emv">Highest EMV</option>
-                      <option value="duration">Longest</option>
-                    </select>
-                  </div>
-                  {(vidQuery || vidFrom || vidTo) && (
-                    <button
-                      onClick={() => { setVidQuery(''); setVidFrom(''); setVidTo('') }}
-                      style={{
-                        background: 'none', border: '1px solid var(--c-wire)', borderRadius: 7,
-                        color: 'var(--c-dim)', padding: '9px 14px', fontSize: 12, cursor: 'pointer',
-                      }}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-
-                {!hasVidFilter && usingBackend && matches.length > 1 && (
-                  <div className="no-print" style={{ fontSize: 12, color: 'var(--c-ghost)', margin: '-8px 0 14px' }}>
-                    Showing your latest recording — search or pick a date range to find the other {matches.length - 1}.
-                  </div>
-                )}
-
-                {filteredMatches.length === 0 ? (
-                  <div style={{
-                    padding: '40px 20px', textAlign: 'center', color: 'var(--c-ghost)', fontSize: 13,
-                    background: 'var(--c-panel)', border: '1px dashed var(--c-wire)', borderRadius: 10,
-                  }}>
-                    No matches found for the current filters.
-                  </div>
-                ) : (
-                  <VideoGallery
-                    matches={filteredMatches}
-                    selectedId={selectedMatchId}
-                    onSelect={selectAndView}
-                    onRename={(id, name) => renameMatch(id, { eventName: name })}
-                  />
-                )}
-              </Section>
-
-              {/* Selected match — full per-video analysis */}
-              {selectedMatch && (
-                <div ref={detailRef} style={{ scrollMarginTop: 16 }}>
-                  <Section title="Match Analysis">
-                    <div style={{ marginBottom: 18 }}>
-                      {editingNames ? (
-                        <div className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 520 }}>
-                          <div>
-                            <label style={labelStyle}>Event name</label>
-                            <input value={draftEvent} onChange={e => setDraftEvent(e.target.value)}
-                              placeholder="Event name" style={inputStyle} autoFocus />
-                          </div>
-                          <div>
-                            <label style={labelStyle}>Video name</label>
-                            <input value={draftVideo} onChange={e => setDraftVideo(e.target.value)}
-                              placeholder="Video file name" style={inputStyle} />
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 2 }}>
-                            <button onClick={saveNames} disabled={savingNames} style={{
-                              fontSize: 12, fontWeight: 700, padding: '7px 16px', borderRadius: 7, border: 'none',
-                              background: 'var(--c-spark)', color: '#000', cursor: 'pointer', opacity: savingNames ? 0.6 : 1,
-                            }}>
-                              {savingNames ? 'Saving…' : 'Save'}
-                            </button>
-                            <button onClick={() => setEditingNames(false)} disabled={savingNames} style={{
-                              fontSize: 12, padding: '7px 14px', borderRadius: 7, cursor: 'pointer',
-                              background: 'transparent', color: 'var(--c-dim)', border: '1px solid var(--c-wire)',
-                            }}>
-                              Cancel
-                            </button>
-                            {nameError && <span style={{ fontSize: 12, color: '#e08585' }}>{nameError}</span>}
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <h2 style={{ fontSize: 19, fontWeight: 700, margin: '0 0 6px', letterSpacing: '-0.01em' }}>
-                              {result.eventName}
-                            </h2>
-                            <button onClick={startEditNames} title="Rename event / video" className="no-print" style={{
-                              marginBottom: 6, fontSize: 11.5, padding: '3px 10px', borderRadius: 6, cursor: 'pointer',
-                              background: 'transparent', color: 'var(--c-dim)', border: '1px solid var(--c-wire)',
-                            }}>
-                              Edit
-                            </button>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 14, color: 'var(--c-dim)', fontSize: 12, flexWrap: 'wrap' }}>
-                            <span className="num" style={{ fontFamily: 'monospace', color: 'var(--c-ghost)' }}>{result.videoName}</span>
-                            <span style={{ color: 'var(--c-wire-s)' }}>·</span>
-                            <span>{formatDate(result.analyzedAt)}</span>
-                            <span style={{ color: 'var(--c-wire-s)' }}>·</span>
-                            <span title={result.metadata.audienceSource ? `Audience source: ${result.metadata.audienceSource}` : 'No audience source recorded'}>
-                              {formatNumber(result.metadata.audienceSize)} viewers{result.metadata.audienceSource ? ` (${result.metadata.audienceSource})` : ' (source not recorded)'}
-                            </span>
-                            <span style={{ color: 'var(--c-wire-s)' }}>·</span>
-                            <span>{result.metadata.placementType}</span>
-                          </div>
-                        </>
-                      )}
-                      {result.teamFilter?.enabled && (
-                        <div style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 7,
-                          marginTop: 10, padding: '5px 11px',
-                          background: 'var(--c-spark-bg)', border: '1px solid var(--c-wire)',
-                          borderRadius: 14, fontSize: 11.5, color: 'var(--c-dim)',
-                        }}>
-                          <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--c-spark)' }} />
-                          Target-team filter:&nbsp;
-                          <span className="num" style={{ color: 'var(--c-ink)', fontWeight: 600 }}>{formatNumber(result.teamFilter.kept)}</span>
-                          &nbsp;detections kept ·&nbsp;
-                          <span className="num" style={{ color: 'var(--c-ink)', fontWeight: 600 }}>{formatNumber(result.teamFilter.dropped)}</span>
-                          &nbsp;dropped ({(result.teamFilter.dropRate * 100).toFixed(1)}% not attributed to the target team)
-                        </div>
-                      )}
-                      {(result.health ?? []).filter(f => f.level !== 'info' && f.code !== 'team_filter_failed').map(f => (
-                        <div key={f.code} style={{
-                          marginTop: 10, padding: '6px 11px', borderRadius: 8, fontSize: 11.5,
-                          border: `1px solid ${f.level === 'red' ? 'var(--c-ink)' : 'var(--c-wire)'}`,
-                          color: f.level === 'red' ? 'var(--c-ink)' : 'var(--c-dim)',
-                        }}>
-                          {f.level === 'red' ? 'Check before use: ' : 'Note: '}{f.message}
-                        </div>
-                      ))}
-                      {result.teamFilter && !result.teamFilter.enabled && (
-                        <div style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 7,
-                          marginTop: 10, padding: '5px 11px',
-                          border: '1px solid var(--c-wire)', borderRadius: 14,
-                          fontSize: 11.5, color: 'var(--c-dim)',
-                        }}>
-                          Target-team filter failed: all detections counted
-                          {result.teamFilter.error ? ` (${result.teamFilter.error})` : ''}
-                        </div>
-                      )}
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 16, marginBottom: 24 }}>
-                      <KpiCard label="Match EMV" value={formatCurrency(result.totalEmvUsd)} sub="Equivalent media value" accent />
-                      <KpiCard label="Brands Detected" value={String(result.logos.length)} sub={`${totalSegments} appearances`} />
-                      <KpiCard label="Quality Exposure" value={formatSeconds(result.totalQualityExposureSeconds)} sub="Visibility-weighted" />
-                      <KpiCard label="Avg Visibility" value={`${(result.avgVisibilityScore * 100).toFixed(0)}%`} sub="All detections" />
-                    </div>
-
-                    {/* Annotated playback + per-brand on-screen timeline (click to seek) */}
-                    {result.previewAvailable ? (
-                      <div style={{ background: 'var(--c-panel)', border: '1px solid var(--c-wire)', borderRadius: 10, padding: 12 }}>
-                        <DetectionPlayer result={result} />
-                        <div style={{ fontSize: 12, color: 'var(--c-ghost)', marginTop: 12 }}>
-                          Boxes are model detections (brand + confidence). The bars below show when each
-                          brand is on screen — click anywhere on the timeline to jump the video there.
-                        </div>
-                      </div>
-                    ) : (
-                      <div style={{
-                        padding: '28px 20px', textAlign: 'center', color: 'var(--c-ghost)', fontSize: 13,
-                        background: 'var(--c-panel)', border: '1px dashed var(--c-wire)', borderRadius: 10,
-                      }}>
-                        No annotated preview video for this analysis
-                        {usingBackend ? ' — re-run the analysis to generate one.' : ' (demo data).'}
-                      </div>
-                    )}
-                  </Section>
-
-                  {result.teamdetAvailable && (
-                    <Section title="Team Detection — Target vs Other">
-                      <div style={{ background: 'var(--c-panel)', border: '1px solid var(--c-wire)', borderRadius: 10, padding: 12 }}>
-                        <video
-                          key={`teamdet-${result.id}`}
-                          src={teamdetVideoUrl(result.id)}
-                          controls
-                          playsInline
-                          style={{ width: '100%', borderRadius: 8, display: 'block', background: '#000' }}
-                        />
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', marginTop: 12 }}>
-                          {[
-                            ['Target team', '#FFBE0A'], ['Other / refs', '#AAAAAA'], ['Undecided', '#3CA0D2'],
-                          ].map(([name, color]) => (
-                            <div key={name} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <span style={{ width: 11, height: 11, borderRadius: 3, background: color }} />
-                              <span style={{ fontSize: 12, color: 'var(--c-dim)' }}>{name}</span>
-                            </div>
-                          ))}
-                          {result.teamdetStats?.targetTracks != null && (
-                            <span style={{ fontSize: 12, color: 'var(--c-ghost)', marginLeft: 'auto' }}>
-                              <span className="num">{result.teamdetStats.targetTracks}</span> target ·{' '}
-                              <span className="num">{result.teamdetStats.otherTracks}</span> other tracks
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--c-ghost)', marginTop: 8 }}>
-                          This is the team filter&apos;s own view: each tracked person is boxed by their voted
-                          team. Only logos on <strong style={{ color: 'var(--c-dim)' }}>target-team</strong> players
-                          count toward exposure / EMV.
-                        </div>
-                      </div>
-                    </Section>
-                  )}
-
-                  <Section title="Brand Breakdown">
-                    <div style={{ background: 'var(--c-panel)', border: '1px solid var(--c-wire)', borderRadius: 10, overflow: 'hidden' }}>
-                      <LogoTable logos={result.logos} />
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 16px 0', fontSize: 12, color: 'var(--c-ghost)' }}>
-                      <span>{result.logos.length} brands · {totalSegments} appearances</span>
-                      <span>CPM base ${result.metadata.cpmBase} · {result.metadata.placementType}</span>
-                    </div>
-                  </Section>
-
-                  <Section title="Location Breakdown">
-                    <LocationTable analysisId={result.id} enabled={usingBackend} />
-                  </Section>
-                </div>
-              )}
-            </>
+            <MatchVideos matches={matches} selectedId={picked} onSelect={openMatch} onRename={renameMatch} usingBackend={usingBackend} />
           )}
 
-          {/* ═══════════════════ BRAND INSIGHTS TAB ════════════════════ */}
-          {activeTab === 'brands' && (() => {
-            const ibKey = insightBrand ?? brandOptions[0]?.key
-            const agg = brandOptions.find(b => b.key === ibKey)
-            if (!agg) {
-              return (
-                <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--c-ghost)', fontSize: 13 }}>
-                  No brand data available yet — run an analysis first.
-                </div>
-              )
-            }
+          {/* ═══════════════ COMMERCIAL INSIGHTS TAB (design/17) ═══════════════ */}
+          {activeTab === 'commercial' && (
+            <CommercialInsights matches={matches} initialId={result.id} enabled={usingBackend} />
+          )}
 
-            const sov = portfolio.totalEmv ? agg.totalEmv / portfolio.totalEmv : 0
-            const perMatch = chronoMatches.map(m => {
-              const logos = m.result.logos.filter(l => (l.class || l.name) === ibKey)
-              const emv = logos.reduce((s, l) => s + l.emvUsd, 0)
-              const exposure = logos.reduce((s, l) => s + l.totalExposureSeconds, 0)
-              const segments = logos.reduce((s, l) => s + l.segmentCount, 0)
-              const vis = exposure
-                ? logos.reduce((s, l) => s + l.avgVisibilityScore * l.totalExposureSeconds, 0) / exposure
-                : 0
-              return { m, emv, exposure, segments, vis }
-            })
-            const appeared = perMatch.filter(p => p.exposure > 0)
-            const best = appeared.length ? appeared.reduce((a, b) => a.emv > b.emv ? a : b) : null
-            const bestEff = appeared.length
-              ? appeared.reduce((a, b) => (a.emv / a.exposure) > (b.emv / b.exposure) ? a : b)
-              : null
-
-            // Radar profile — every axis normalised to the best brand in the portfolio.
-            const metric = (b: typeof agg) => [
-              b.totalEmv,
-              b.totalExposure,
-              b.avgVisibility,
-              b.totalExposure ? b.totalEmv / b.totalExposure : 0,
-              b.segmentCount / Math.max(1, b.matchCount),
-            ]
-            const axisMax = [0, 1, 2, 3, 4].map(i => Math.max(1e-9, ...brandOptions.map(b => metric(b)[i])))
-            const norm = (vals: number[]) => vals.map((v, i) => v / axisMax[i])
-            const avgVals = [0, 1, 2, 3, 4].map(i =>
-              brandOptions.reduce((s, b) => s + metric(b)[i], 0) / Math.max(1, brandOptions.length))
-
-            return (
-              <>
-                {/* Brand selector chips */}
-                <div className="no-print" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 28 }}>
-                  {brandOptions.map(b => {
-                    const active = b.key === ibKey
-                    return (
-                      <button
-                        key={b.key}
-                        onClick={() => setInsightBrand(b.key)}
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: 8,
-                          background: active ? 'var(--c-hover)' : 'var(--c-panel)',
-                          border: `1px solid ${active ? brandColor(b.key) : 'var(--c-wire)'}`,
-                          borderRadius: 18,
-                          color: active ? 'var(--c-ink)' : 'var(--c-dim)',
-                          padding: '7px 14px', fontSize: 12, fontWeight: active ? 700 : 500,
-                          cursor: 'pointer', transition: 'all 0.15s',
-                        }}
-                      >
-                        <span style={{ width: 9, height: 9, borderRadius: '50%', background: brandColor(b.key) }} />
-                        {b.name}
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {/* Brand KPIs */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 16, marginBottom: 36 }}>
-                  <KpiCard label="Total EMV" value={formatCurrency(agg.totalEmv)} sub={`${(sov * 100).toFixed(1)}% share of portfolio`} accent />
-                  <KpiCard label="Total Exposure" value={formatSeconds(agg.totalExposure)} sub={`${agg.segmentCount} appearances`} />
-                  <KpiCard label="Matches Appeared" value={`${agg.matchCount} / ${matches.length}`} sub="Coverage across portfolio" />
-                  <KpiCard label="Avg Visibility" value={`${(agg.avgVisibility * 100).toFixed(0)}%`} sub="Exposure-weighted" />
-                  <KpiCard label="Media value / exposure s" value={agg.totalExposure ? formatCurrency(agg.totalEmv / agg.totalExposure) : '—'} sub="Media equivalency, not a sale price or ROI" accent />
-                  <KpiCard label="Quality Ratio" value={`${agg.totalExposure ? Math.round(agg.qualityExposure / agg.totalExposure * 100) : 0}%`} sub="Quality ÷ raw exposure" />
-                </div>
-
-                {/* EMV trend vs portfolio average */}
-                <Section title={`${agg.name} — EMV per Match`}>
-                  <TrendChart
-                    xLabels={chronoLabels}
-                    format={v => formatCurrency(v)}
-                    yLabel="EMV"
-                    series={[
-                      { name: agg.name, color: brandColor(agg.key), values: perMatch.map(p => p.emv) },
-                      {
-                        name: 'Avg brand in match',
-                        color: '#52525B',
-                        values: chronoMatches.map(m => m.result.logos.length ? m.totalEmv / m.result.logos.length : 0),
-                      },
-                    ]}
-                  />
-                </Section>
-
-                {/* Profile radar + highlights */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 32 }}>
-                  <Section title="Brand Profile">
-                    <RadarChart
-                      axes={['EMV', 'Exposure', 'Visibility', 'Value / s', 'Consistency']}
-                      series={[
-                        { name: agg.name, color: brandColor(agg.key), values: norm(metric(agg)) },
-                        { name: 'Portfolio average', color: '#52525B', values: norm(avgVals) },
-                      ]}
-                    />
-                  </Section>
-                  <Section title="Highlights">
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                      {best && (
-                        <div
-                          onClick={() => { setSelectedMatchId(best.m.id); setActiveTab('videos') }}
-                          style={{ background: 'var(--c-panel)', border: '1px solid var(--c-wire)', borderRadius: 10, padding: '14px 18px', cursor: 'pointer' }}
-                        >
-                          <div style={{ fontSize: 10, color: 'var(--c-ghost)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
-                            Best Match by EMV
-                          </div>
-                          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--c-spark)' }}>{best.m.eventName}</div>
-                          <div style={{ fontSize: 12, color: 'var(--c-dim)', marginTop: 3 }}>
-                            {formatCurrency(best.emv, currencyOf([best.m.result]))} · {formatSeconds(best.exposure)} on screen · {formatDate(best.m.date)}
-                          </div>
-                        </div>
-                      )}
-                      {bestEff && (
-                        <div
-                          onClick={() => { setSelectedMatchId(bestEff.m.id); setActiveTab('videos') }}
-                          style={{ background: 'var(--c-panel)', border: '1px solid var(--c-wire)', borderRadius: 10, padding: '14px 18px', cursor: 'pointer' }}
-                        >
-                          <div style={{ fontSize: 10, color: 'var(--c-ghost)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
-                            Most Efficient Match
-                          </div>
-                          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--c-ink)' }}>{bestEff.m.eventName}</div>
-                          <div style={{ fontSize: 12, color: 'var(--c-dim)', marginTop: 3 }}>
-                            {formatCurrency(bestEff.emv / bestEff.exposure, currencyOf([bestEff.m.result]))}/s · {formatDate(bestEff.m.date)}
-                          </div>
-                        </div>
-                      )}
-                      <div style={{ background: 'var(--c-panel)', border: '1px solid var(--c-wire)', borderRadius: 10, padding: '14px 18px' }}>
-                        <div style={{ fontSize: 10, color: 'var(--c-ghost)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
-                          Consistency
-                        </div>
-                        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--c-ink)' }}>
-                          {(agg.segmentCount / Math.max(1, agg.matchCount)).toFixed(1)} appearances / match
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--c-dim)', marginTop: 3 }}>
-                          across {agg.matchCount} {agg.matchCount === 1 ? 'match' : 'matches'}
-                        </div>
-                      </div>
-                    </div>
-                  </Section>
-                </div>
-
-                {/* Per-match breakdown */}
-                <Section title="Per-Match Breakdown">
-                  <div style={{ background: 'var(--c-panel)', border: '1px solid var(--c-wire)', borderRadius: 10, overflow: 'hidden' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                      <thead>
-                        <tr style={{ borderBottom: '1px solid var(--c-wire)' }}>
-                          {['Match', 'Date', 'EMV', 'SoV in match', 'Exposure', 'Avg Vis', 'Segments'].map(h => (
-                            <th key={h} style={{
-                              textAlign: h === 'Match' || h === 'Date' ? 'left' : 'right',
-                              padding: '12px 16px', fontSize: 10, fontWeight: 600,
-                              letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--c-ghost)',
-                            }}>
-                              {h}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {[...perMatch].reverse().map(({ m, emv, exposure, segments, vis }, i, arr) => (
-                          <tr
-                            key={m.id}
-                            onClick={() => { setSelectedMatchId(m.id); setActiveTab('videos') }}
-                            style={{
-                              borderBottom: i < arr.length - 1 ? '1px solid var(--c-wire)' : 'none',
-                              cursor: 'pointer', transition: 'background 0.15s',
-                            }}
-                            onMouseEnter={e => { e.currentTarget.style.background = 'var(--c-hover)' }}
-                            onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}
-                          >
-                            <td style={{ padding: '11px 16px', fontWeight: 600, color: 'var(--c-ink)' }}>{m.eventName}</td>
-                            <td style={{ padding: '11px 16px', color: 'var(--c-ghost)' }}>{formatDate(m.date)}</td>
-                            <td className="num" style={{ padding: '11px 16px', textAlign: 'right', color: 'var(--c-spark)', fontWeight: 600 }}>{formatCurrency(emv)}</td>
-                            <td className="num" style={{ padding: '11px 16px', textAlign: 'right', color: 'var(--c-dim)' }}>{m.totalEmv ? (emv / m.totalEmv * 100).toFixed(1) : '0.0'}%</td>
-                            <td className="num" style={{ padding: '11px 16px', textAlign: 'right', color: 'var(--c-dim)' }}>{formatSeconds(exposure)}</td>
-                            <td className="num" style={{ padding: '11px 16px', textAlign: 'right', color: 'var(--c-dim)' }}>{(vis * 100).toFixed(0)}%</td>
-                            <td className="num" style={{ padding: '11px 16px', textAlign: 'right', color: 'var(--c-dim)' }}>{segments}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--c-ghost)', padding: '10px 16px 0' }}>
-                    Click a row to open the match's detailed analysis.
-                  </div>
-                </Section>
-              </>
-            )
-          })()}
+          {activeTab === 'brands' && <BrandInsights matches={matches} onOpen={openMatch} />}
 
           {/* ═══════════════════════ ANALYTICS TAB ═════════════════════ */}
           {activeTab === 'analytics' && (

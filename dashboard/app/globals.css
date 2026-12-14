@@ -153,6 +153,12 @@ button { font-family: inherit; cursor: pointer; }
 /* ── Print / PDF export ─────────────────────────────────────────── */
 /* "Export PDF" calls window.print(); only #report-root is printed.  */
 
+.brand-layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 20px; }
+@media (max-width: 860px) {
+  .brand-layout { grid-template-columns: minmax(0, 1fr); }
+  .brand-layout > aside { position: static !important; }
+}
+
 @media print {
   body * {
     visibility: hidden;

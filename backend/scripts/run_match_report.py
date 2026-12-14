@@ -68,6 +68,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--currency", default=None, choices=sorted(SUPPORTED_CURRENCIES),
                    help="currency of --cpm and the EMV (default: Settings.default_currency)")
     p.add_argument("--audience-source", default="", help="where --audience comes from (BARB, club figure, ...)")
+    # Match details (design/17): place the match in a season on the dashboard.
+    p.add_argument("--competition", default="", help='e.g. "Super League"')
+    p.add_argument("--season", default="", help="default: the year of --match-date")
+    p.add_argument("--round", default="", help="round number or name")
+    p.add_argument("--opponent", default="")
+    p.add_argument("--match-date", default=None, help="YYYY-MM-DD")
+    p.add_argument("--channel", default="", help='broadcaster, e.g. "Sky Sports"')
+    p.add_argument("--result", choices=("W", "L", "D"), default=None, help="result for Bradford")
     p.add_argument("--placement", default="Live Broadcast TV",
                    help="placement type for EMV")
     p.add_argument("--team-refs", type=Path, default=None,
@@ -241,6 +249,7 @@ def export_report(analysis_id: str, out_dir: Path, criteria: str | None) -> Path
 
 
 def run_one(video: Path, args: argparse.Namespace) -> Path | None:
+    from app.api.schemas import MatchInfo
     from app.config import get_settings
     from app.db.base import session_scope
     from app.db.repository import AnalysisRepository, JobRepository
@@ -250,6 +259,9 @@ def run_one(video: Path, args: argparse.Namespace) -> Path | None:
     settings = get_settings()
     storage = get_storage()
     event = args.event or video.stem
+    match_info = MatchInfo(
+        competition=args.competition, season=args.season, round=args.round, opponent=args.opponent,
+        matchDate=args.match_date, channel=args.channel, result=args.result).stored()
 
     print(f"\n=== {video.name}  (kit={args.kit}, {args.fps} fps) ===")
 
@@ -279,6 +291,7 @@ def run_one(video: Path, args: argparse.Namespace) -> Path | None:
             audience_size=args.audience, placement_type=args.placement,
             cpm_base=args.cpm, kit=args.kit, team_refs_key=refs_key,
             currency=args.currency or get_settings().default_currency, audience_source=args.audience_source,
+            match_info=match_info,
         )
         job_id = job.id
 

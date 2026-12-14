@@ -106,9 +106,45 @@ class KitImage(_Strict):
     views: list[View] = Field(min_length=1)   # one composite picture may show both
 
 
+def _in_picture(box: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    x, y, w, h = box
+    if not (x >= 0 and y >= 0 and w > 0 and h > 0 and x + w <= 1.0001 and y + h <= 1.0001):
+        raise ValueError("box must be [x, y, width, height] in fractions of the picture")
+    return box
+
+
+PictureBox = Annotated[tuple[float, float, float, float], AfterValidator(_in_picture)]
+
+
+class KitSection(_Strict):
+    """A named box on the kit picture and the slots printed inside it (design/19)."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    box: PictureBox
+    slots: list[Id] = []
+
+
+class KitLayout(_Strict):
+    """How reports show a kit: the visible part of its first picture, and its sections."""
+
+    view: PictureBox = (0.0, 0.0, 1.0, 1.0)
+    sections: list[KitSection] = Field(default=[], max_length=30)
+
+    @model_validator(mode="after")
+    def _no_overlap(self) -> KitLayout:
+        names = [" ".join(s.name.split()).casefold() for s in self.sections]
+        if twice := sorted({n for n in names if names.count(n) > 1}):
+            raise ValueError(f"section names used twice: {', '.join(twice)}")
+        slots = [x for s in self.sections for x in s.slots]
+        if twice := sorted({x for x in slots if slots.count(x) > 1}):
+            raise ValueError(f"positions in more than one section would be counted twice: {', '.join(twice)}")
+        return self
+
+
 class Kit(_Strict):
     name: str = ""
     images: list[KitImage] = Field(min_length=1)
+    layout: KitLayout = KitLayout()
 
 
 class Brand(_Strict):

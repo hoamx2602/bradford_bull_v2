@@ -199,6 +199,11 @@ def _club_placements(pack: ClubPack, league: LeaguePack, where: str) -> list[Iss
     if league.max_kits and len(pack.kits) > league.max_kits:
         out.append(_warn("too_many_kits", where,
                          f"{len(pack.kits)} kit, quy định giải tối đa {league.max_kits}"))
+    for kid, kit in pack.kits.items():
+        for sec in kit.layout.sections:
+            if unknown := [s for s in sec.slots if s not in slots]:
+                out.append(_err("slot_unknown", f"{where}: kits.{kid}.layout '{sec.name}'",
+                                f"slot {', '.join(unknown)} không có trong quy định giải hay extra_slots"))
     occupied: dict[tuple[str, str], list[str]] = defaultdict(list)
     for key, brand in pack.brands.items():
         bw = f"{where}: brands.{key}"

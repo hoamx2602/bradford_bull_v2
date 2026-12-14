@@ -14,5 +14,10 @@ class TaskQueue(ABC):
     def enqueue(self, job_id: str) -> None:
         ...
 
+    @property
+    def busy(self) -> bool:
+        """True while an analysis is running or waiting."""
+        return False
+
     def shutdown(self) -> None:  # optional override
         ...

@@ -96,6 +96,12 @@ def test_misspelt_slot_is_an_error(tmp_path):
     assert ("error", "slot_unknown") in _codes(_tree(tmp_path, club))
 
 
+def test_misspelt_slot_in_a_kit_section_is_an_error(tmp_path):
+    club = _club()
+    club["kits"]["home"]["layout"] = {"sections": [{"name": "Front", "box": [0, 0, 1, 1], "slots": ["chest_mian"]}]}
+    assert ("error", "slot_unknown") in _codes(_tree(tmp_path, club))
+
+
 def test_two_brands_in_one_slot_of_one_kit(tmp_path):
     club = _club()
     club["brands"]["zeta"]["slots"] = {"home": ["chest_main"]}   # acme is there already

@@ -353,6 +353,13 @@ class Settings(BaseSettings):
     # small or blurred logos, which changes brand shares. Replacing it is
     # design/06-07 work, pending a decision.
     visibility_floor: float = 0.02
+    # QI valuation (design/20), chosen on the Settings page. Our own weights, not
+    # calibrated: full_size is sqrt(box area / frame area) scoring 1 (0.1 = 1 % of the frame).
+    qi_full_size: float = Field(default=0.1, gt=0, le=1)
+    qi_location_floor: float = Field(default=0.25, ge=0, le=1)
+    qi_clutter_k: float = Field(default=0.15, ge=0)
+    qi_full_seconds: float = Field(default=1.0, ge=0)
+    qi_short_factor: float = Field(default=0.5, ge=0, le=1)
     # Currency of CPM and EMV when an upload names none; also the currency of
     # analyses from before 2026-11-28, whose CPM had no stated currency (user
     # decision, design/08 §8). Uploads may choose one of SUPPORTED_CURRENCIES.
@@ -391,11 +398,31 @@ class Settings(BaseSettings):
     scene_min_seconds: float = Field(default=6.0, gt=0)
     scene_max_seconds: float = Field(default=20.0, gt=0)
     scene_reel_max_seconds: float = Field(default=60.0, gt=0)
+    # Logo segments (design/18): every piece of the video with a logo, split by
+    # scene_min_seconds / scene_max_seconds, rendered with boxes and stored after
+    # each analysis. Off = a clip is rendered when somebody opens it.
+    segment_auto_render: bool = True
+    segment_width: int = Field(default=1280, ge=160)
+    # Detector runs per second of clip; boxes follow the picture in between. A full
+    # match is ~170k frames, so detecting on each one takes longer than the match.
+    segment_detect_fps: float = Field(default=10.0, gt=0)
     # Shot type from the tallest person box (share of frame height), median over
     # the shot's samples: >= close-up -> "close-up", >= medium -> "medium",
     # else "wide". No person data -> type unknown.
     shot_closeup_person_height: float = Field(default=0.45, gt=0, le=1)
     shot_medium_person_height: float = Field(default=0.2, gt=0, le=1)
+
+    # ── Commercial insights (design/17) ───────────────────────────────────
+    # Market benchmarks (third-party reports, some confidential, so data and not
+    # source). Empty = DATA_ROOT/benchmarks/kit_benchmarks.yaml; no file = no
+    # league comparison, the measured numbers are unaffected.
+    benchmarks_file: str = ""
+    # Registry club whose pack says which brand sits where on the kit.
+    commercial_club: str = "bradford_bulls"
+    # Videos at least this long count as a full match (season averages and
+    # projections). Match recordings here run 93-104 min, highlights up to 12 min
+    # [ĐO-DA, app.db 2026-12-12], so anything between ~15 and ~80 min separates them.
+    commercial_full_match_min_seconds: float = Field(default=3600.0, gt=0)
 
     # ── Generic registry onboarding (design/11 Phase 3a) ─────────────────
     # Limits on an uploaded Club Pack zip (club.yaml + kits/ + logos/), checked

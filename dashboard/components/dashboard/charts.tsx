@@ -202,7 +202,7 @@ export function TrendChart({ series, xLabels, format, yLabel }: {
           )
         })}
         {/* X labels */}
-        {xLabels.map((l, i) => (
+        {xLabels.map((l, i) => i % Math.ceil(n / 8) ? null : (
           <text key={i} x={xAt(i)} y={H - PAD.bottom + 18} textAnchor="middle" style={{ fill: 'var(--c-ghost)', fontSize: 10 }}>
             {l}
           </text>
@@ -327,76 +327,6 @@ export function HeatmapGrid({ rows, cols, values, format, onCellClick }: {
           ))}
         </tbody>
       </table>
-    </div>
-  )
-}
-
-// ── Radar chart — brand profile vs benchmark ────────────────────────
-
-export interface RadarSeries { name: string; color: string; values: number[] }  // 0..1 per axis
-
-export function RadarChart({ axes, series }: { axes: string[]; series: RadarSeries[] }) {
-  const [hovered, setHovered] = useState<string | null>(null)
-  const W = 360, H = 320, CX = W / 2, CY = H / 2 + 6, R = 108
-  const n = axes.length
-  const angle = (i: number) => -Math.PI / 2 + (i / n) * Math.PI * 2
-  const pt = (i: number, v: number) => [CX + R * v * Math.cos(angle(i)), CY + R * v * Math.sin(angle(i))]
-
-  return (
-    <div style={{ ...panelStyle, display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: 340, maxWidth: '100%', height: 'auto', flexShrink: 0 }}>
-        {/* Rings */}
-        {[0.25, 0.5, 0.75, 1].map(rv => (
-          <polygon
-            key={rv}
-            points={axes.map((_, i) => pt(i, rv).join(',')).join(' ')}
-            fill="none" stroke="var(--c-wire)" strokeWidth="1"
-          />
-        ))}
-        {/* Spokes + labels */}
-        {axes.map((a, i) => {
-          const [x, y] = pt(i, 1)
-          const [lx, ly] = pt(i, 1.22)
-          return (
-            <g key={a}>
-              <line x1={CX} y1={CY} x2={x} y2={y} stroke="var(--c-wire)" strokeWidth="1" />
-              <text x={lx} y={ly + 3} textAnchor="middle" style={{ fill: 'var(--c-ghost)', fontSize: 9.5 }}>{a}</text>
-            </g>
-          )
-        })}
-        {/* Series polygons */}
-        {series.map(s => {
-          const dim = hovered != null && hovered !== s.name
-          return (
-            <polygon
-              key={s.name}
-              points={s.values.map((v, i) => pt(i, Math.max(0.02, Math.min(1, v))).join(',')).join(' ')}
-              fill={s.color}
-              fillOpacity={dim ? 0.04 : 0.16}
-              stroke={s.color}
-              strokeWidth={dim ? 1 : 2}
-              strokeOpacity={dim ? 0.35 : 1}
-              style={{ transition: 'all 0.15s' }}
-            />
-          )
-        })}
-      </svg>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 140 }}>
-        {series.map(s => (
-          <div
-            key={s.name}
-            onMouseEnter={() => setHovered(s.name)}
-            onMouseLeave={() => setHovered(null)}
-            style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--c-dim)', cursor: 'default' }}
-          >
-            <span style={{ width: 11, height: 11, borderRadius: 3, background: s.color }} />
-            {s.name}
-          </div>
-        ))}
-        <div style={{ fontSize: 10.5, color: 'var(--c-ghost)', marginTop: 8, lineHeight: 1.6 }}>
-          Each axis normalised to the best performer in scope.
-        </div>
-      </div>
     </div>
   )
 }

@@ -49,6 +49,7 @@ def init_db() -> None:
             # rows from before 2026-11-28: CPM had no stated currency; user decision
             # (design/08 §8): treat them as GBP like new uploads (Settings.default_currency)
             "ALTER TABLE jobs ADD COLUMN currency VARCHAR(8) DEFAULT 'GBP'",
+            "ALTER TABLE jobs ADD COLUMN match_info JSON",
         ):
             try:
                 conn.exec_driver_sql(ddl)

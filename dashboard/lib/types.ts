@@ -18,6 +18,7 @@ export interface LogoResult {
   segmentCount: number
   longestSegmentSeconds: number
   emvUsd: number
+  qiPct?: number                 // only when values are computed by QI
 }
 
 export interface ScreenSecondsSummary {
@@ -33,6 +34,17 @@ export interface EventMeta {
   audienceSize: number
   placementType: string
   cpmBase: number
+}
+
+// Match details the video does not carry (schemas.MatchInfo, design/17). All optional.
+export interface MatchInfo {
+  competition?: string
+  season?: string
+  round?: string
+  opponent?: string
+  matchDate?: string               // YYYY-MM-DD
+  channel?: string
+  result?: 'W' | 'L' | 'D'         // for the target team
 }
 
 export interface AnalysisResult {
@@ -51,8 +63,13 @@ export interface AnalysisResult {
     audienceSource?: string
     referenceSpotSeconds?: number
     emvModelVersion?: string
+    valuationMethod?: 'qi'         // design/20; absent = visibility-weighted
+    valuationUnavailable?: boolean // QI chosen but this analysis has nothing to score
+    qiPct?: number
+    fullMediaValue?: number        // the same exposure at 100 % quality
     placementMultiplier: number
   }
+  matchInfo?: MatchInfo            // from 2026-12-12, or added later on the dashboard
   logos: LogoResult[]
   totalEmvUsd: number
   totalQualityExposureSeconds: number
@@ -218,6 +235,20 @@ export interface DetectionTimelineBrand {
 
 // ── New types for dashboard redesign ─────────────────────────────────
 
+/** One analysed video on the delete page (/edit/videos). */
+export interface StoredVideo {
+  id: string
+  eventName: string
+  videoName: string
+  durationSeconds: number
+  analyzedAt: string
+  detections: number | null
+  bytes: number                    // disk space its own files take
+  hasVideo: boolean                // the uploaded video is still stored
+}
+
+export interface DeleteResult { deleted: string[]; problems: { id: string; reason: string }[]; freedBytes: number }
+
 export interface MatchEntry {
   id: string
   eventName: string
@@ -226,6 +257,7 @@ export interface MatchEntry {
   durationSeconds: number
   logoCount: number
   totalEmv: number
+  detections?: number | null       // counted logo detections; absent on demo data
   result: AnalysisResult
 }
 
@@ -376,4 +408,142 @@ export interface ClubArtefacts {
     skippedFiles: string[]
   }
   kitColours?: Record<string, KitColour[]>
+}
+
+// ── Logo segments (routes_segments.py, design/18) ───────────────────────────
+export interface LogoSegment {
+  id: string
+  start: number                    // seconds
+  end: number
+  duration: number
+  detections: number
+  brands: {
+    class: string; name: string; screenSeconds: number; clearSeconds: number | null
+    color: string                  // same colour as the brand's boxes on the clip
+    intervals: [number, number][]  // on screen, seconds from the start of the clip
+  }[]
+  clear: boolean | null            // a logo large enough to read; null = analysed before 2026-12-12
+  peak: number
+  status: 'stored' | 'rendering' | 'queued' | 'failed' | 'missing'
+}
+
+export interface SegmentList {
+  videoStored: boolean
+  hasFacts: boolean
+  stored: number
+  pending: number
+  segments: LogoSegment[]
+}
+
+// ── Kit pictures and sections (routes_kits.py, design/19) ───────────────────
+
+/** x, y, width, height as fractions of the picture. */
+export type PictureBox = [number, number, number, number]
+
+export interface KitRef {
+  validFrom: string                // start of the season's kit pack
+  season: string
+  kit: string
+  name: string
+  custom: boolean                  // sections were saved on the Kit Setup page
+  hasPicture: boolean
+}
+
+export interface KitSection {
+  name: string
+  box: PictureBox
+  slots: string[]
+}
+
+export interface KitLayout {
+  validFrom: string
+  kit: string
+  custom: boolean
+  view: PictureBox                 // the part of the picture reports show
+  sections: KitSection[]
+  placements: { slot: string; label: string; side: string; brand: string; brandName: string }[]
+}
+
+// ── Commercial insights (routes_commercial.py, design/17 and 19) ────────────
+// The API also returns money fields (assets, totalValue, fees); the dashboard
+// shows percentages only, so they are not typed here.
+
+/** One drawn section. All figures in percent; null = not known, never zero. */
+export interface KitMapSection extends KitSection {
+  brands: { key: string; name: string; seen: boolean }[]
+  seen: boolean                    // false = never detected, so no conclusion
+  sharePct: number | null          // of the exposure of all sponsors on the kit
+  onScreenPct: number | null       // of the video's running time
+  soloPct: number | null           // of its screen time, with no other kit sponsor visible
+  averagePct: number | null        // match: of the other matches; season: of its matches
+  maxPct: number | null
+  changePct: number | null         // against the other matches / the season before
+  leagueChangePct: number | null   // against that position's share in the league report
+}
+
+export interface KitMap {
+  kit: string
+  name: string
+  season: string
+  validFrom: string | null
+  view: PictureBox
+  sections: KitMapSection[]
+  matches: number
+  clips: boolean                   // no full match among them, only clips
+  referenceMatches: number         // matches behind changePct
+  otherModel: number               // left out: analysed with another detection model
+}
+
+export interface MatchCommercial {
+  analysisId: string
+  eventName: string
+  kind: 'full_match' | 'clip'
+  matchInfo: MatchInfo
+  audience: number | null
+  audienceSource: string
+  audienceReference: { average: number; label: string } | null
+  kitMap: KitMap
+  gaps: string[]
+}
+
+export interface SeasonMatch {
+  analysisId: string
+  label: string
+  round: string
+  opponent: string
+  date: string
+  channel: string
+  result: string
+  kind: 'full_match' | 'clip'
+  audience: number | null          // null = no audience with a source
+}
+
+export interface SeasonGroup {
+  name: string
+  matches: number
+  averageAudience: number | null
+  cumulativeAudience: number | null
+}
+
+export interface SeasonCommercial {
+  season: string
+  competition: string
+  seasons: string[]
+  competitions: string[]
+  basis: 'full_matches' | 'clips'
+  coverage: {
+    matches: number; fullMatches: number; clips: number; duplicates: number
+    otherCurrency: number; noAudienceSource: number; noSeason: number
+  }
+  audience: {
+    average: number | null; cumulative: number | null; matches: number
+    previousSeason: string | null; previousAverage: number | null; previousCumulative: number | null
+    changePct: number | null; leagueAverage: number | null; leagueSeason: string | null
+    byRound: SeasonMatch[]; previousByRound: SeasonMatch[]
+  }
+  kitMap: KitMap
+  byChannel: SeasonGroup[]
+  byCompetition: SeasonGroup[]
+  byResult: SeasonGroup[]
+  gaps: string[]
 }

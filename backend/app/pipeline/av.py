@@ -61,20 +61,21 @@ def _is_h264(src: Path, ffmpeg: str) -> bool:
     return "Video: h264" in _probe(src, ffmpeg)
 
 
-def mux_audio(video_only: Path, audio_source: Path, out_path: Path) -> Path:
+def mux_audio(video_only: Path, audio_source: Path, out_path: Path, *, compress: bool = False) -> Path:
     """Ensure `video_only` is H.264 and carry over `audio_source`'s audio.
 
     Returns the finalised file, or `video_only` unchanged when there's nothing to
     do (already H.264 + silent source), no ffmpeg, or the ffmpeg call fails.
     `-shortest` trims audio to the rendered length (previews are capped shorter
-    than the full match).
+    than the full match). `compress` re-encodes H.264 too: OpenCV picks its own
+    bitrate (25 Mbit/s at 720p on Windows), too much for files that are kept.
     """
     ffmpeg = _ffmpeg_exe()
     if ffmpeg is None:
         log.info("video finalise skipped: ffmpeg not found (pip install imageio-ffmpeg)")
         return video_only
 
-    need_transcode = not _is_h264(video_only, ffmpeg)
+    need_transcode = compress or not _is_h264(video_only, ffmpeg)
     has_audio = _has_audio(audio_source, ffmpeg)
     if not need_transcode and not has_audio:
         return video_only  # already browser-friendly and silent — leave as-is

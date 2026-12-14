@@ -49,6 +49,7 @@ class JobRepository:
         team_refs_key: str | None = None,
         audience_source: str = "",
         currency: str = "GBP",
+        match_info: dict | None = None,
     ) -> Job:
         job = Job(
             id=_new_id(),
@@ -64,6 +65,7 @@ class JobRepository:
             team_refs_key=team_refs_key,
             audience_source=audience_source,
             currency=currency,
+            match_info=match_info,
         )
         self.s.add(job)
         self.s.commit()
@@ -160,6 +162,15 @@ class AnalysisRepository:
         self.s.refresh(a)
         return a
 
+    def set_match_info(self, analysis_id: str, info: dict) -> Analysis | None:
+        """Replace the match details of a finished analysis (result_json.matchInfo)."""
+        a = self.s.get(Analysis, analysis_id)
+        if a is None:
+            return None
+        a.result_json = {**(a.result_json or {}), "matchInfo": info}
+        self.s.commit()
+        return a
+
     def list(self) -> list[Analysis]:
         stmt = select(Analysis).order_by(Analysis.analyzed_at.desc())
         return list(self.s.scalars(stmt))
@@ -207,6 +218,23 @@ class SettingsRepository:
         self.s.commit()
         return out
 
+    # ── Kit picture sections (design/19): "club/valid_from/kit" -> KitLayout ──
+    def get_kit_layouts(self) -> dict[str, dict]:
+        row = self.s.get(AppSetting, "kit_layouts")
+        return dict(row.value) if row is not None else {}
+
+    def set_kit_layout(self, key: str, layout: dict | None) -> None:
+        """Store one layout; None forgets it."""
+        value = {k: v for k, v in self.get_kit_layouts().items() if k != key}
+        if layout is not None:
+            value[key] = layout
+        row = self.s.get(AppSetting, "kit_layouts")
+        if row is None:
+            self.s.add(AppSetting(key="kit_layouts", value=value))
+        else:
+            row.value = value  # reassign so the JSON column is flagged dirty
+        self.s.commit()
+
     # ── AI criteria (which factors are enabled) ───────────────────────────
     def get_ai_criteria(self) -> list[str]:
         row = self.s.get(AppSetting, "ai_criteria")
@@ -245,6 +273,35 @@ class SettingsRepository:
             row.value = {"weight": w}
         self.s.commit()
         return w
+
+    # ── Valuation method (design/20): "visibility" (design/08) or "qi" ────
+    def get_valuation_method(self) -> str:
+        row = self.s.get(AppSetting, "valuation")
+        return row.value.get("method", "visibility") if row else "visibility"
+
+    def set_valuation_method(self, method: str) -> str:
+        row = self.s.get(AppSetting, "valuation")
+        if row is None:
+            self.s.add(AppSetting(key="valuation", value={"method": method}))
+        else:
+            row.value = {"method": method}
+        self.s.commit()
+        return method
+
+    # ── Commercial settings (design/17): club fees, broadcast matches a season ──
+    def get_commercial(self) -> dict:
+        row = self.s.get(AppSetting, "commercial")
+        value = row.value if row else {}
+        return {"seasonMatches": value.get("seasonMatches"), "fees": dict(value.get("fees") or {})}
+
+    def set_commercial(self, value: dict) -> dict:
+        row = self.s.get(AppSetting, "commercial")
+        if row is None:
+            self.s.add(AppSetting(key="commercial", value=value))
+        else:
+            row.value = value
+        self.s.commit()
+        return self.get_commercial()
 
     # ── Per-video overrides (incl. manual Human-AI %) ─────────────────────
     def get_overrides(self, analysis_id: str) -> dict[str, VideoLocationOverride]:

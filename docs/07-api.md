@@ -19,6 +19,7 @@ Multipart form:
 | `currency` | str | | `GBP` (mặc định, `Settings.default_currency`) / `USD` / `EUR`; khác → 422 |
 | `audienceSource` | str | | nguồn của `audienceSize` (dashboard bắt buộc) |
 | `kit` | str | | `away` (default) \| `home` — cho team filter |
+| `matchInfo` | str (JSON) | | `{competition, season, round, opponent, matchDate, channel, result}`, đều tuỳ chọn; `result` = `W`/`L`/`D`; sai → 422 |
 
 Response `201`: `{"jobId": "...", "status": "queued"}`
 Lỗi: `413` quá size · `415` sai định dạng.
@@ -38,6 +39,8 @@ Lỗi: `413` quá size · `415` sai định dạng.
 ## Analyses
 
 ### `GET /api/analyses` — danh sách (shape khớp `MatchEntry` của frontend)
+
+`detections` = số box logo được tính trên các frame đã lấy mẫu; `null` với bản phân tích cũ chưa lưu facts.
 
 Mỗi phần tử: `{id, eventName, date, videoName, durationSeconds, logoCount,
 totalEmv, result}` — `result` là AnalysisResult đầy đủ.
@@ -76,6 +79,18 @@ Các khóa chính của AnalysisResult:
 }
 ```
 
+### Commercial insights (design/17)
+
+| Endpoint | Việc |
+|---|---|
+| `GET /api/analyses/{id}/commercial` | `kitMap` (phần trăm theo section trên ảnh kit, design/19), `assets` (giá trị, tỉ trọng, `shareIndex`, phí thị trường), `insights`, `gaps`, `benchmark` |
+| `PUT /api/analyses/{id}/match-info` | thay match details của analysis đã xong (cùng schema với `matchInfo`) |
+| `GET /api/commercial/season?season=&competition=&kit=` | tổng hợp nhiều trận; bỏ trống = tất cả; `kit` chọn kit cho `kitMap` |
+| `GET /api/kits` | các kit của CLB, mùa mới nhất trước |
+| `GET` / `PUT` / `DELETE /api/kits/{validFrom}/{kit}` | `{view, sections[{name, box[x,y,w,h], slots[]}], placements[]}`; PUT lưu, DELETE quay về bản trong registry |
+| `GET /api/kits/{validFrom}/{kit}/picture` | ảnh kit |
+| `GET` / `PUT /api/settings/commercial` | `{seasonMatches, fees: {assetId: phí mỗi mùa}}` |
+
 ### Media & export
 
 | Endpoint | Trả về |
@@ -85,6 +100,15 @@ Các khóa chính của AnalysisResult:
 | `GET /api/analyses/{id}/scenes/{sceneId}/clip[?download=true]` | MP4 một cảnh (cắt từ video upload lần đầu gọi, cache ở `clips/<id>/`); xem design/12 |
 | `GET /api/analyses/{id}/scenes/{sceneId}/thumb` | JPEG giữa cảnh |
 | `GET /api/analyses/{id}/reels/{brand}[?download=true]` | MP4 reel của một brand: các cảnh trong `scenes.reels`, nối không encode lại |
+| `GET /api/analyses/{id}/segments` | mọi đoạn có logo: `{videoStored, hasFacts, stored, pending, segments[{id,start,end,detections,brands[{…, intervals}],clear,status}]}` (`intervals` tính theo giây từ đầu đoạn; `color` trùng màu box trên clip); xem design/18 |
+| `POST /api/analyses/{id}/segments/render` | xếp hàng dựng mọi đoạn chưa lưu; 404 nếu video upload không còn |
+| `POST /api/analyses/{id}/segments/{segmentId}/render` | dựng một đoạn trước các đoạn khác |
+| `GET /api/analyses/{id}/segments/{segmentId}/clip[?download=true]` | MP4 có box và tiếng; 404 khi chưa dựng xong |
+| `GET /api/analyses/{id}/segments/{segmentId}/thumb` | JPEG ở lúc có nhiều logo nhất |
+| `GET` / `PUT /api/settings/valuation` | `{method: "visibility"\|"qi"}`; chọn `qi` thì mọi API trả giá trị tính theo QI (design/20), kết quả lưu không đổi |
+| `GET /api/cleanup/videos` | mọi bản phân tích kèm dung lượng đĩa (`bytes`, `hasVideo`) |
+| `POST /api/cleanup/videos/delete` | `{ids[]}`: xoá bản phân tích và file riêng của nó, không hoàn tác được; trả `{deleted, problems, freedBytes}`. Không có đăng nhập |
+| `GET /api/analyses/{id}/report.xlsx` | báo cáo Excel một trận: Summary, Brands, Kit locations (ảnh kit đánh số), Timeline, Clips |
 | `GET /api/analyses/{id}/export.csv` | CSV per-brand metrics; cột `emv_usd` giữ tên cũ, giá trị theo cột `currency`; thêm `screen_seconds` |
 
 ## Registry (generic platform, design/13)

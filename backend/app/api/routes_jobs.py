@@ -4,9 +4,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.api.schemas import JobCreated, JobStatusOut
+from app.api.schemas import JobCreated, JobStatusOut, MatchInfo
 from app.config import SUPPORTED_CURRENCIES, get_settings
 from app.db.base import get_session
 from app.db.repository import JobRepository
@@ -68,6 +69,7 @@ async def create_job(
     kit: str = Form("away"),
     audienceSource: str = Form(""),
     currency: str | None = Form(None),
+    matchInfo: str | None = Form(None),   # JSON object, schemas.MatchInfo
     session: Session = Depends(get_session),
 ) -> JobCreated:
     # Either a fresh upload (legacy one-shot path) or a key from /upload (the
@@ -91,6 +93,10 @@ async def create_job(
         raise HTTPException(status_code=422, detail="audienceSize must be >= 0")
     if cpmBase <= 0:
         raise HTTPException(status_code=422, detail="cpmBase must be > 0")
+    try:
+        info = MatchInfo.model_validate_json(matchInfo or "{}").stored()
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=f"matchInfo: {exc.errors()[0]['msg']}") from exc
 
     job = JobRepository(session).create(
         event_name=eventName.strip(),
@@ -103,6 +109,7 @@ async def create_job(
         team_refs_key=teamRefsKey or None,
         audience_source=audienceSource.strip()[:256],
         currency=currency_norm,
+        match_info=info,
     )
 
     get_queue().enqueue(job.id)

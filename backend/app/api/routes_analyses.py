@@ -9,7 +9,8 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.schemas import MatchEntryOut
+from app.api.schemas import MatchEntryOut, MatchInfo
+from app.api.valuation import Valuer
 from app.api.xlsx_export import build_location_workbook
 from app.config import SPONSOR_DISPLAY, display_name, get_settings, normalize_class
 from app.db.base import get_session
@@ -28,6 +29,7 @@ router = APIRouter(prefix="/api/analyses", tags=["analyses"])
 @router.get("", response_model=list[MatchEntryOut])
 def list_analyses(session: Session = Depends(get_session)) -> list[MatchEntryOut]:
     rows = AnalysisRepository(session).list()
+    valued = Valuer(session)
     return [
         MatchEntryOut(
             id=a.id,
@@ -36,10 +38,12 @@ def list_analyses(session: Session = Depends(get_session)) -> list[MatchEntryOut
             videoName=a.video_name,
             durationSeconds=a.video_duration_seconds,
             logoCount=a.logo_count,
-            totalEmv=a.total_emv_usd,
-            result=a.result_json,
+            totalEmv=r.get("totalEmvUsd", a.total_emv_usd),
+            detections=len(a.facts_json) if a.facts_json else None,
+            result=r,
         )
         for a in rows
+        for r in [valued(a)]
     ]
 
 
@@ -48,7 +52,7 @@ def get_analysis(analysis_id: str, session: Session = Depends(get_session)) -> d
     a = AnalysisRepository(session).get(analysis_id)
     if a is None:
         raise HTTPException(status_code=404, detail="Analysis not found")
-    return a.result_json
+    return Valuer(session)(a)
 
 
 class AnalysisPatch(BaseModel):
@@ -71,6 +75,15 @@ def update_analysis(
     return {"id": a.id, "eventName": a.event_name, "videoName": a.video_name}
 
 
+@router.put("/{analysis_id}/match-info")
+def put_match_info(analysis_id: str, body: MatchInfo, session: Session = Depends(get_session)) -> dict:
+    """Set the match details of a finished analysis (design/17)."""
+    info = body.stored()
+    if AnalysisRepository(session).set_match_info(analysis_id, info) is None:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    return info
+
+
 def _brand_label(brand_key: str | None) -> str:
     if not brand_key:
         return ""
@@ -84,7 +97,7 @@ def _team_filtered(a: Analysis) -> bool:
     return bool(tf.get("enabled"))
 
 
-def _analysis_kit(session: Session, analysis_id: str) -> str:
+def analysis_kit(session: Session, analysis_id: str) -> str:
     """Which kit this analysis was run on ("home" / "away").
 
     Read from the originating job (drives which main sponsor is on the chest:
@@ -111,7 +124,7 @@ def _build_breakdown(
     settings_repo = SettingsRepository(session)
     locations = settings_repo.list_locations()
     overrides = settings_repo.get_overrides(a.id)
-    kit = _analysis_kit(session, a.id)
+    kit = analysis_kit(session, a.id)
 
     if criteria is not None:
         enabled = [c.strip() for c in criteria.split(",") if c.strip()]
@@ -329,7 +342,7 @@ def export_csv(analysis_id: str, session: Session = Depends(get_session)):
             "screen_seconds", "currency",
         ]
     )
-    for logo in a.result_json.get("logos", []):
+    for logo in Valuer(session)(a).get("logos", []):
         writer.writerow(
             [
                 logo["name"], logo["class"], logo["totalExposureSeconds"],

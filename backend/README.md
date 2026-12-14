@@ -15,6 +15,7 @@ the repo. They live in one data root, default `../../bradford_bulls_data`
 ```
 bradford_bulls_data/
   backend/        app.db, uploads/, output/, kit_anchors/, team_refs.pkl, auto_refs/
+  benchmarks/     kit_benchmarks.yaml: market figures for Commercial Insights (confidential, design/17)
   models/runs/    rfdetr_matchsplit_r896/ (production), yolo26/, ...
   models/logo_detection_runs/   legacy YOLO26 runs
   models/weights/ yolo11*.pt (pose / seg / person)
@@ -284,6 +285,11 @@ Everything is env-driven (`app/config.py`). Common knobs:
   stream=True)`), separate from the sampled analytics pass. Tune `PREVIEW_WIDTH`
   (960), `PREVIEW_IMGSZ` (960, detection size for speed) and `PREVIEW_MAX_FRAMES`
   (1800 ≈ first ~60–72s — caps full-fps inference on long matches).
+
+- `SEGMENT_AUTO_RENDER` (default true): after each analysis, store every piece of
+  the video that contains a logo as a clip with boxes (`docs/design/18`). The
+  detector runs `SEGMENT_DETECT_FPS` (10) times per second of clip;
+  `SEGMENT_WIDTH` (1280) sets the size.
 
 ## Scaling to full production
 
