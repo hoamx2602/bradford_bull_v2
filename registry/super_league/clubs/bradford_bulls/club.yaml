@@ -61,16 +61,16 @@ extra_slots:
   # Both sock logos sit outside the league drawing (which allows one rear sock patch).
   # Which pair on the sheet is front and which is back is not readable from it;
   # the customer's Location sheet calls Ellgren "Socks front", EM "Socks back".
-  sock_upper: {garment: socks, side: both, anchors: {front: [sock-l, sock-r], back: [sock-l, sock-r]}, note: "EM laurel, upper calf"}
-  sock_lower: {garment: socks, side: both, anchors: {front: [sock-l, sock-r], back: [sock-l, sock-r]}, kind: manufacturer, note: "Ellgren, above the boot"}
+  sock_upper: {garment: socks, side: both, anchors: {front: [sock-l, sock-r], back: [sock-l, sock-r]}, max_area_cm2: 40, note: "EM laurel, upper calf; area estimated [SL]"}
+  sock_lower: {garment: socks, side: both, anchors: {front: [sock-l, sock-r], back: [sock-l, sock-r]}, kind: manufacturer, max_area_cm2: 30, note: "Ellgren, above the boot"}
 brands:
   top_notch:
     name: Top Notch
-    logos: ["logos/13 - Top Notch Logo.png"]
+    logos: ["logos/topnotch.png"]
     slots: {home: [chest_main]}
   floor_tonic:
     name: Floor Tonic
-    logos: ["logos/Floor tonic Logo.jpg"]
+    logos: ["logos/floor_tonic.jpg"]
     slots: {away: [chest_main]}
   ellgren:
     name: Ellgren
@@ -79,7 +79,7 @@ brands:
     slots: {home: [chest_upper_centre, sock_lower], away: [chest_upper_centre, sock_lower]}
   romantica:
     name: Romantica
-    logos: ["logos/Romantica Beds - Logo FINAL WHITE.jpg", "logos/romantica black.jpg"]
+    logos: ["logos/Romantica Beds - Logo FINAL WHITE.jpg"]
     slots: {home: [chest_upper_r], away: [chest_upper_r]}
   bradford-bulls:
     name: Bradford Bulls crest
@@ -88,53 +88,57 @@ brands:
     slots: {home: [chest_upper_l, shorts_front_r], away: [chest_upper_l, shorts_front_r]}
   mna_cladding:
     name: MNA Cladding
-    logos: ["logos/10 - MNA Cladding.png"]
+    logos: ["logos/mna_cladding.png"]
     slots: {home: [collar_front_r], away: [collar_front_r]}
   mna_support_service:
     name: MNA Support Services
-    logos: ["logos/11 - MNA Support Services.png"]
+    logos: ["logos/mna_support_service.png"]
     slots: {home: [collar_front_l], away: [collar_front_l]}
   fairway:
     name: Fairway
-    logos: ["logos/6 - Fairway Flooring Ltd Logo nO NUMBER.jpg"]
+    logos: ["logos/fairway.jpg"]
     slots: {home: [collar_back], away: [collar_back]}
   chadlaw:
     name: Chadwick Lawrence
-    logos: ["logos/4 - ChadLaw1.png"]
+    logos: ["logos/chadlaw-home.png"]
     slots: {home: [shoulder_r], away: [shoulder_r]}
   atm:
     name: ATM Hospitality
-    logos: ["logos/2 - ATM-Hospitality-Logo-New-Font.png"]
+    logos: ["logos/atm.png"]
     slots: {home: [shoulder_l], away: [shoulder_l]}
   bartercard:
     name: Bartercard
-    logos: ["logos/Bartercard.jpg"]
+    logos: ["logos/bartercard-home.jpg"]
     slots: {home: [sleeve_l], away: [sleeve_l]}
   mcp:
     name: MCP
-    logos: ["logos/9 - MCP.png", "logos/8 - MCP Away.png"]
+    logos: ["logos/mcp-home.png", "logos/mcp-away.png"]
+    kit_logos: {home: ["logos/mcp-home.png"], away: ["logos/mcp-away.png"]}   # kit sheets
     slots: {home: [back_upper], away: [back_upper]}
   asc_group:
     name: ACS Group
-    logos: ["logos/acs_group.jpg"]
+    logos: ["logos/acs_group-home.jpg"]
     slots: {home: [back_lower], away: [back_lower]}
   klg:
     name: KLG Europe
-    logos: ["logos/7 - KLG Transparent Final.png"]
+    logos: ["logos/klg-home.png"]
     slots: {home: [shorts_back_upper], away: [shorts_back_upper]}
   cch:
     name: Cedar Court Hotels
-    logos: ["logos/3 - CCH - Master Logo Black [A3 Digital].png", "logos/3 - CCH - Master Logo White [A3 Digital].png"]
+    logos: ["logos/cch-home.png", "logos/cch-away.png"]
+    kit_logos: {home: ["logos/cch-home.png"], away: ["logos/cch-away.png"]}   # kit sheets
     slots: {home: [shorts_front_l], away: [shorts_front_l]}
   paints_lacquers:
     name: Paints & Lacquers
-    logos: ["logos/Paints & Laquers Logo FINAL.jpg", "logos/12 - yellow.jpg"]
+    logos: ["logos/pain_and_laquers-home.jpg", "logos/pain_and_laquers-away.jpg"]
+    kit_logos: {home: ["logos/pain_and_laquers-home.jpg"], away: ["logos/pain_and_laquers-away.jpg"]}   # kit sheets
     slots: {home: [shorts_back_l], away: [shorts_back_l]}
   aon:
     name: Aon
-    logos: ["logos/1 - aon_logo_signature_red_rgb (2).png", "logos/1 - aon_logo_white_rgb (3).png"]
+    logos: ["logos/aon-home.png", "logos/aon-away.png"]
+    kit_logos: {home: ["logos/aon-home.png"], away: ["logos/aon-away.png"]}   # kit sheets
     slots: {home: [shorts_back_r], away: [shorts_back_r]}
   em_workwear:
     name: EM Workwear
-    logos: ["logos/5 - EM workwear logo.png"]
+    logos: ["logos/em-workwear.png"]
     slots: {home: [sock_upper], away: [sock_upper]}

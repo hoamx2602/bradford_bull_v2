@@ -15,7 +15,7 @@ registry/
         └── bradford_bulls/
             ├── club.yaml    ClubPack: kit, brand → logo + slot theo kit
             ├── kits/        home.jpg, away.jpg — ảnh kit chính thức (cũng là nguồn kit anchors)
-            └── logos/       file logo sponsor gốc
+            └── logos/       file logo sponsor gốc (biến thể theo kit: `kit_logos` trong club.yaml)
 ```
 
 - Một file = một version; version phân biệt bằng `valid_from` (CLB đổi sponsor giữa

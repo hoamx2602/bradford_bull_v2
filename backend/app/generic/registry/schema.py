@@ -151,8 +151,20 @@ class Brand(_Strict):
     name: str
     kind: BrandKind = "sponsor"
     logos: list[RelPath] = []        # every colour variant the club supplies
+    # kit id -> the variants printed on that kit, when not all of `logos` are
+    kit_logos: dict[Id, list[RelPath]] = {}
     # kit id -> slot ids this brand occupies on that kit
     slots: dict[Id, list[Id]] = {}
+
+    @model_validator(mode="after")
+    def _kit_logos_are_listed(self) -> Brand:
+        if extra := sorted({f for files in self.kit_logos.values() for f in files} - set(self.logos)):
+            raise ValueError(f"kit_logos not listed in logos: {', '.join(extra)}")
+        return self
+
+    def logos_on(self, kit: str) -> list[str]:
+        """The artwork files printed on `kit`."""
+        return self.kit_logos.get(kit) or self.logos
 
 
 class ClubPack(_Strict):
