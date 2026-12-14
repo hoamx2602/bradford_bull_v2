@@ -25,6 +25,10 @@ def _workspace(tmp_path):
     db = sqlite3.connect(data / "backend" / "app.db")
     db.execute("create table t (v)")
     db.execute("insert into t values (7)")
+    db.execute("create table analyses (preview_key, bodyseg_key, teamdet_key)")
+    db.execute("insert into analyses values ('overlay.mp4', null, 'teams.mp4')")
+    db.execute("create table jobs (storage_key, team_refs_key)")
+    db.execute("insert into jobs values ('match.mp4', 'refs.pkl')")
     db.commit()
     db.close()
     return data
@@ -44,9 +48,9 @@ def test_snapshot_holds_the_committed_rows(tmp_path):
 def test_only_existing_folders_are_copied_and_nothing_is_deleted(tmp_path):
     data = _workspace(tmp_path)
     (tmp_path / "bradford_bulls_deliverables").mkdir()
-    cmds = D.copy_commands(data, tmp_path, "gdrive:LogoLens", tmp_path / "snap.db")
+    cmds = D.copy_commands(data, tmp_path, "gdrive:LogoLens", tmp_path / "snap.db", tmp_path / "list.txt")
     assert [c[2] for c in cmds] == ["gdrive:LogoLens/data", "gdrive:LogoLens/data/backend/app.db",
-                                    "gdrive:LogoLens/deliverables"]
+                                    "gdrive:LogoLens/data/backend/uploads", "gdrive:LogoLens/deliverables"]
     assert {c[0] for c in cmds} <= {"copy", "copyto"}
 
 
@@ -56,13 +60,16 @@ def test_a_folder_that_is_not_the_data_root_is_refused(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("rclone") is None, reason="needs rclone")
-def test_videos_uploads_and_secrets_stay_behind(tmp_path, monkeypatch):
+def test_the_dashboard_videos_go_the_match_uploads_and_secrets_stay(tmp_path, monkeypatch):
     data = _workspace(tmp_path)
-    for rel in ("models/w.pt", "media/demo.MP4", "backend/uploads/a.pkl", "backend/uploads/clips/c.jpg",
-                "backend/.env", "backend/app.db.bak"):
+    for rel in ("models/w.pt", "media/demo.MP4", "backend/uploads/match.mp4", "backend/uploads/overlay.mp4",
+                "backend/uploads/teams.mp4", "backend/uploads/refs.pkl", "backend/uploads/other.pkl",
+                "backend/uploads/clips/a1/segment_1.mp4", "backend/.env", "backend/app.db.bak"):
         _write(data / rel)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     dest = tmp_path / "drive"
     assert D.main(["--data", str(data), "--workspace", str(tmp_path), "--remote", str(dest)]) == 0
     got = sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file())
-    assert got == ["data/backend/app.db", "data/models/w.pt"]
+    assert got == ["data/backend/app.db", "data/backend/uploads/clips/a1/segment_1.mp4",
+                   "data/backend/uploads/overlay.mp4", "data/backend/uploads/refs.pkl",
+                   "data/backend/uploads/teams.mp4", "data/models/w.pt"]

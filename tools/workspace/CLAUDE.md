@@ -26,7 +26,7 @@ Bradford_Bulls_Project/
 - **data**
   - Không git. Không sửa tay `backend/app.db`; nếu phải sửa thì copy backup trước.
   - Thêm data mới vào đúng nhánh: `models/runs/<tên>`, `datasets/<tên>`, `media/`.
-  - Sao lưu lên Drive: `python bradford_bulls/tools/drive_sync.py --data <data root>` (rclone, một chiều; không chép video và `backend/uploads`, video phải giữ bản riêng). `… schedule --at 18:00` để chạy hằng ngày.
+  - Sao lưu lên Drive: `python bradford_bulls/tools/drive_sync.py --data <data root>` (rclone, một chiều; chép cả video có box và clip, **không** chép video trận gốc nên phải giữ bản riêng). `… schedule --at 18:00` để chạy hằng ngày.
 - **deliverables**
   - Script lấy đường dẫn từ `scripts/_paths.py` (`MAIN`, `DATA`, `DELIV`).
   - Output ghi vào `artifacts/<deliverable>_<YYYY-MM-DD>/`, kèm `README.md` ghi nguồn, model và ngày.

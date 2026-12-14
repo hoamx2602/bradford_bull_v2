@@ -2,9 +2,10 @@
 """One-way backup of the workspace folders that git does not hold to Google Drive.
 
 Uses `rclone copy`, which never deletes on the destination, so losing a file
-here does not lose it there. Videos and `backend/uploads` stay out. The live
-database is not copied; a consistent snapshot of it is (the backend may be
-writing while this runs).
+here does not lose it there. Videos stay out, except what the dashboard plays:
+the overlay videos the database points to and the stored segment clips. The
+match uploads themselves are not copied. Neither is the live database, only a
+consistent snapshot of it (the backend may be writing while this runs).
 
     rclone config create gdrive drive scope=drive.file     # once, signs in
     python tools/drive_sync.py --data <data root> --dry-run
@@ -24,10 +25,11 @@ from pathlib import Path
 
 WORKSPACE = Path(__file__).resolve().parent.parent.parent     # <workspace>/<repo>/tools/
 DB = "backend/app.db"
+UPLOADS = "backend/uploads"
 TASK = "LogoLens Drive sync"
 EXCLUDE = [
     "*.{mp4,mov,mkv,avi,webm,m4v,ts,mts}",      # videos, wherever they are
-    "/backend/uploads/**",                      # match videos, evidence clips, their caches
+    "/backend/uploads/**",                      # match videos; what the dashboard needs is copied below
     ".env*", "__pycache__/**", "__MACOSX/**", ".git/**", "node_modules/**", ".DS_Store",
 ]
 
@@ -58,14 +60,34 @@ def snapshot_db(db: Path, dest: Path) -> None:
         src.close()
 
 
-def copy_commands(data: Path, workspace: Path, remote: str, snapshot: Path) -> list[list[str]]:
+def dashboard_files(db: Path) -> list[str]:
+    """Names in `backend/uploads` the database points the dashboard at: overlay
+    videos with the detection boxes, and team references. Not the uploads."""
+    wanted = {"analyses": ("preview_key", "bodyseg_key", "teamdet_key"), "jobs": ("team_refs_key",)}
+    names: set[str] = set()
+    con = sqlite3.connect(db)
+    try:
+        for table, columns in wanted.items():
+            have = {row[1] for row in con.execute(f"pragma table_info({table})")}
+            for column in (c for c in columns if c in have):
+                names.update(v for (v,) in con.execute(f"select {column} from {table}") if v)
+    finally:
+        con.close()
+    return sorted(names)
+
+
+def copy_commands(data: Path, workspace: Path, remote: str, snapshot: Path, listing: Path) -> list[list[str]]:
     """The rclone arguments of one run: the data root, its database snapshot,
-    then the deliverables and research folders that exist."""
+    the files of `listing` and the clips from uploads, then the deliverables and
+    research folders that exist."""
     base = remote.rstrip("/")
     filters = [a for pattern in EXCLUDE for a in ("--exclude", pattern)]
     data_filters = filters + ["--exclude", f"/{DB}*", "--ignore-case"]
     out = [["copy", str(data), f"{base}/data", *data_filters],
-           ["copyto", str(snapshot), f"{base}/data/{DB}"]]
+           ["copyto", str(snapshot), f"{base}/data/{DB}"],
+           ["copy", str(data / UPLOADS), f"{base}/data/{UPLOADS}", "--files-from", str(listing)]]
+    if (data / UPLOADS / "clips").is_dir():
+        out.append(["copy", str(data / UPLOADS / "clips"), f"{base}/data/{UPLOADS}/clips"])
     for name, folder in (("deliverables", "bradford_bulls_deliverables"), ("research", "bradford_bulls_research")):
         if (workspace / folder).is_dir():
             out.append(["copy", str(workspace / folder), f"{base}/{name}", *filters, "--ignore-case"])
@@ -83,7 +105,9 @@ def sync(args: argparse.Namespace) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         snapshot = Path(tmp) / "app.db"
         snapshot_db(args.data / DB, snapshot)
-        for command in copy_commands(args.data, args.workspace, args.remote, snapshot):
+        listing = Path(tmp) / "uploads.txt"
+        listing.write_text("".join(f"{n}\n" for n in dashboard_files(snapshot)), encoding="utf-8")
+        for command in copy_commands(args.data, args.workspace, args.remote, snapshot, listing):
             extra = ["--transfers", "8", "--log-file", str(log), "--log-level", "INFO", "--stats-one-line"]
             if args.dry_run:
                 extra.append("--dry-run")

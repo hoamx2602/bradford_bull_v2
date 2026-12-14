@@ -10,6 +10,8 @@
 
 ## 2. Backup lên Drive
 
+> Từ 2026-12-14 dùng `tools/drive_sync.py` và khôi phục theo [02-setup](02-setup.md#máy-mới-khôi-phục-từ-google-drive-windows--nvidia). Phần dưới là cách cũ.
+
 ```bash
 python scripts/collect_backup.py --dry-run                                  # xem dung lượng
 python scripts/collect_backup.py --dest D:/bradford_backup                  # tier required  (~1.5 GB)
