@@ -34,6 +34,7 @@ from app.generic import gallery as G
 from app.generic.registry.schema import ClubPack, Slot
 from app.generic.synth import erase as E
 from app.generic.synth import kit_paste as K
+from app.generic.synth import limbs as M
 from app.generic.synth import printing as P
 from app.generic.synth import profile as R
 from app.generic.synth.people import Person, Torso, arm_mask, torso
@@ -230,6 +231,72 @@ def analyse(frame: np.ndarray, p: Person, everyone: np.ndarray, settings) -> Shi
     return Shirt(p, t, m, region, arms, fabric, base, light, prints, sharp, paint)
 
 
+def analyse_panel(frame: np.ndarray, shirt: Shirt, panel: M.Panel, settings) -> Shirt | None:
+    """`analyse` for a panel of `shirt`'s player beside or below his torso. Only
+    cloth of the panel's colour and what lies inside it (the prints) is used:
+    skin, hands and the shirt above stay outside. It may overlap the torso,
+    which is already cleaned in `frame`, so a print across the two is erased.
+    The real strokes to match are the torso's. None when the panel is bare, the
+    player's skin was not seen, or it is too busy to clean (stays ignored)."""
+    import cv2
+
+    p, t = shirt.person, shirt.torso
+    shape = frame.shape[:2]
+    skin = skin_colour(frame, p, t, min_a=settings.generic_synth_skin_min_a,
+                       dark_l=settings.generic_synth_skin_dark_l)
+    if skin is None:                                  # bare thigh or arm cannot be told from cloth
+        return None
+    region = P.poly_mask(shape, panel.quad) & p.mask & ~M.hands(p, shape, settings.generic_synth_hand_radius * t.shoulder_px)
+    if panel.garment != "shirt":
+        region &= ~shirt.arms
+    if region.sum() < 16:
+        return None
+    base = E.dominant_colour(frame, region)
+    if E.bare_torso(base, skin, 2 * settings.generic_synth_skin_dist):
+        return None
+    sk = E.skin_pixels(frame, skin, base, 2 * settings.generic_synth_skin_dist)
+    k = max(3, 2 * round(settings.generic_synth_skin_open * t.shoulder_px) + 1)
+    region = region & ~cv2.morphologyEx((sk & region).astype(np.uint8), cv2.MORPH_OPEN,
+                                        np.ones((k, k), np.uint8)).astype(bool)
+    rough = E.fabric_mask(frame, region, base)
+    if region.sum() < 16 or rough.sum() < settings.generic_synth_min_fabric_share * region.sum():
+        return None
+    region = region & M.enclosed(rough, round(settings.generic_synth_print_gap * t.shoulder_px))
+    window = round(settings.generic_synth_light_window * t.shoulder_px)
+    fabric = rough
+    for _ in range(2):
+        light = E.shirt_light(frame, fabric, window)
+        fabric = E.fabric_mask(frame, region, base, light)
+    ys, xs, uv = _uv_of(panel.quad, region)
+    uv_full = np.zeros((*shape, 2), np.float32)
+    uv_full[ys, xs] = uv
+    prints = E.print_components(region, fabric, uv_full, settings.generic_synth_stripe_span,
+                                round(settings.generic_synth_stripe_thick * t.shoulder_px),
+                                round(settings.generic_synth_print_gap * t.shoulder_px))
+    if sum(int(pm.sum()) for pm in prints) > settings.generic_synth_max_print_share * region.sum():
+        return None
+    return Shirt(p, t, panel.quad, region, shirt.arms, fabric, base, light, prints, shirt.sharp)
+
+
+def _erase_prints(out: np.ndarray, sh: Shirt, rng: np.random.Generator, settings,
+                  erased: np.ndarray, erased_boxes: list) -> None:
+    """Remove the real prints of a shirt or panel and remember where they were."""
+    grow = max(settings.generic_synth_erase_grow_min_px, round(settings.generic_synth_erase_grow * sh.torso.shoulder_px))
+    all_prints = np.zeros(erased.shape, bool)
+    for pm in sh.prints:
+        all_prints |= pm
+    # one pass for all the prints: erasing them one by one added the grain
+    # again wherever grown holes overlapped (review 12: rim grain 3.55 vs 1.92 real)
+    E.erase(out, all_prints, sh.fabric, rng, grow_px=grow,
+            texture_sigma=settings.generic_synth_erase_texture * sh.torso.shoulder_px)
+    for pm in sh.prints:
+        # an erased real logo may leave a ghost a detector still reads
+        # (review 07: an old detector fired on 31 % at confidence 0.5): never background
+        erased |= pm
+        ys_, xs_ = np.nonzero(pm)
+        erased_boxes.append((int(xs_.min()), int(ys_.min()), int(xs_.max()) + 1, int(ys_.max()) + 1))
+
+
 def unused_parts(sh: Shirt, margin: float) -> np.ndarray:
     """A used player's pixels where real logos stay: arms, each side beyond
     the torso (shoulders, sleeves) and everything below the hip line."""
@@ -318,8 +385,11 @@ def _print(out: np.ndarray, sh: Shirt, sp: P.SlotPrint, everyone: np.ndarray, fr
             k = min(settings.generic_synth_profile_max_reink, target / max(got[0], 1e-3))
             new = P.blend(reg, P.reinked(wp, R.push_lightness(real_ink, sh.base, k)), draw, light, blur, cs)
             got = R.print_contrast(new, strokes, sh.region[y0:y1, x0:x1]) or got
-    out[y0:y1, x0:x1] = new
     drawn = wp.extent * draw
+    covered = keep_pos[y0:y1, x0:x1][drawn > 0.5]
+    if covered.size and covered.mean() > 0.1:         # over a logo already placed: both would be garbled
+        return None
+    out[y0:y1, x0:x1] = new
     seen = wp.extent * everyone[y0:y1, x0:x1]
     if seen.sum() < 1e-6:
         return None
@@ -419,21 +489,7 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
             continue
         keep_shirt |= sh.region
         ign |= unused_parts(sh, settings.generic_synth_torso_margin)
-        grow = max(settings.generic_synth_erase_grow_min_px, round(settings.generic_synth_erase_grow * sh.torso.shoulder_px))
-        tex = settings.generic_synth_erase_texture * sh.torso.shoulder_px
-        all_prints = np.zeros(shape, bool)
-        for pm in sh.prints:
-            all_prints |= pm
-        # one pass for all the shirt's prints: erasing them one by one added the
-        # grain again wherever grown holes overlapped (review 12: rim grain 3.55
-        # vs 1.92 real)
-        E.erase(out, all_prints, sh.fabric, rng, grow_px=grow, texture_sigma=tex)
-        for pm in sh.prints:
-            # an erased real logo may leave a ghost a detector still reads
-            # (review 07: an old detector fired on 31 % at confidence 0.5): never background
-            erased |= pm
-            ys_, xs_ = np.nonzero(pm)
-            erased_boxes.append((int(xs_.min()), int(ys_.min()), int(xs_.max()) + 1, int(ys_.max()) + 1))
+        _erase_prints(out, sh, rng, settings, erased, erased_boxes)
         if sh.torso.facing == "back" and rng.random() < settings.generic_synth_number_share:
             ink = number_ink(profile, sh.base, rng, settings)
             draws = [(P.number_print, P.NUMBER_V)]
@@ -441,9 +497,18 @@ def render_frame(frame: np.ndarray, people: list[Person], extra: list[np.ndarray
                 draws.append((P.name_print, P.NAME_V))
             for make, band in draws:
                 _lettering(out, sh, make(ink, rng, sh.m, shape, _v_per_u(band, settings)), frame_sharp, settings)
-        if rng.random() >= settings.generic_synth_blank_share:
-            for sp in P.layout(pack, slots, kit, sh.torso.facing, logos, rng, settings):
-                if (got := _print(out, sh, sp, everyone, frame_sharp, keep_pos, weak, rng, settings, profile)):
+        printed = rng.random() >= settings.generic_synth_blank_share
+        surfaces = [(sh, P.layout(pack, slots, kit, sh.torso.facing, logos, rng, settings) if printed else [])]
+        for panel in (M.panels(sh.person, sh.torso, settings) if settings.generic_synth_limbs else []):
+            part = analyse_panel(out, sh, panel, settings)
+            if part is None:
+                continue
+            keep_shirt |= part.region               # cleaned and drawable: no longer ignored
+            _erase_prints(out, part, rng, settings, erased, erased_boxes)
+            surfaces.append((part, M.layout(panel, pack, slots, kit, logos, rng, settings) if printed else []))
+        for surface, prints in surfaces:
+            for sp in prints:
+                if (got := _print(out, surface, sp, everyone, frame_sharp, keep_pos, weak, rng, settings, profile)):
                     labels.append(got[0])
                     strokes.append(got[1])
         # erase marks where nothing is drawn: an erase must not signal a logo

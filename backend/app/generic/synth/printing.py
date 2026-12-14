@@ -44,6 +44,7 @@ class SlotPrint:
     art: Image.Image
     uv: tuple[float, float]
     area_cm2: float
+    size_cm: tuple[float, float] | None = None   # the panel's (limbs); None = torso
 
 
 def _slot_uv(slot: Slot, facing: str) -> tuple[float, float] | None:
@@ -277,9 +278,12 @@ def warp_print(sp: SlotPrint, art: Image.Image, m: np.ndarray, shape: tuple[int,
     fixed shirt-sized 45 cm squeezed every mark to ~0.57 of its width)."""
     import cv2
 
-    tw, th = settings.generic_synth_torso_cm
-    v = float(sp.uv[1])
-    tw_v = tw * (1 - v + v * settings.generic_synth_torso_hip_ratio)
+    if sp.size_cm is None:                          # torso: narrows from shoulders to hips
+        tw, th = settings.generic_synth_torso_cm
+        v = float(sp.uv[1])
+        tw_v = tw * (1 - v + v * settings.generic_synth_torso_hip_ratio)
+    else:
+        tw_v, th = sp.size_cm
     wcm = float(np.sqrt(sp.area_cm2 * art.width / art.height))
     du, dv = wcm / tw_v, sp.area_cm2 / wcm / th
     pad = max(2, round(0.15 * art.width))            # the cylinder narrows the print

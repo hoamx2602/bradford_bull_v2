@@ -513,6 +513,16 @@ class Settings(BaseSettings):
     generic_synth_torso_hip_ratio: float = Field(default=0.66, gt=0, le=1.5)
     generic_synth_slot_fill: list[float] = [0.6, 1.0]
     generic_synth_torso_margin: float = Field(default=0.1, ge=0, le=0.5)
+    # Shorts, sleeves and socks as print panels (design/16 §2.9, synth/limbs);
+    # off = torso only, for comparing the two. Sizes (width, height in cm) and
+    # half widths (x shoulder width) are estimates [SL].
+    generic_synth_limbs: bool = True
+    generic_synth_shorts_cm: list[float] = [44.0, 32.0]
+    generic_synth_sleeve_cm: list[float] = [13.0, 24.0]
+    generic_synth_sock_cm: list[float] = [11.0, 28.0]
+    generic_synth_sleeve_half_width: float = Field(default=0.17, gt=0)
+    generic_synth_sock_half_width: float = Field(default=0.13, gt=0)
+    generic_synth_hand_radius: float = Field(default=0.2, ge=0)   # disc kept clear past each wrist (x shoulder width)
     generic_synth_light_window: float = Field(default=0.25, gt=0)
     generic_synth_arm_width: float = Field(default=0.2, gt=0)
     generic_synth_min_shoulder_px: float = Field(default=14.0, ge=1)

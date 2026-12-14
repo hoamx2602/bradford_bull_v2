@@ -81,6 +81,16 @@ Một detector học bất cứ dấu hiệu nào tách được positive khỏi
      - Chỉ đẩy **độ sáng** (giữ a\*, b\*), tối đa ×1,5, tức là khoảng phần mà lần blur thứ hai lấy đi. Bản trước đẩy cả RGB tới ×6, biến xanh than thành đen và đỏ viền thành một màu đỏ không kit nào có (review 08).
    - **Sau chuỗi nén**, positive có tương phản < 15 Lab thành ignore (`demote_faint`). Điều kiện "positive" ở bước in đo mực trước blur và nén; review 08 thấy 17–32 % positive dưới 15. Màu mực đo được đã bị nhoè và nén một lần, rồi bộ sinh lại làm mờ thêm.
 
+9. **Quần, tay áo, tất** (`limbs`, thêm 2026-12-14). Model chỉ biết logo nằm ở đâu qua positive của nó. Khi chỉ vẽ lên thân, các vùng khác hoặc trống hoặc là ignore, nên model không bao giờ học logo ở đó. Trên 5 trận full, khoảng một nửa số logo model production bắt được nằm ở quần [ĐO-DA, `facts_json` của 5 analysis, phân bố của detector chứ không phải nhãn tay].
+   - Mỗi vùng là một tấm tứ giác dựng từ khớp: quần (hông tới ¾ đùi), hai tay áo (vai tới 0,8 cánh tay trên), hai tất (gối tới cổ chân, 0,1–0,8). Tấm dùng lại đúng đường xoá và in của thân áo.
+   - Chỉ dùng phần vải cùng màu tấm và những gì nằm lọt trong vải (bản in). Đùi, bắp tay dưới gấu, bàn tay (đĩa quanh cổ tay, `hand_radius`) và vạt áo phía trên nằm ngoài. Tấm được phép chồng lên thân đã xoá, nên bản in vắt qua ranh giới vẫn được xoá (bản thử đầu cắt đôi chữ KLG và in đè lên nó).
+   - Không thấy màu da của cầu thủ thì bỏ tấm, vì không phân biệt được đùi trần với vải. Tấm trơn da, ít vải hoặc quá rối cũng bỏ; vùng bỏ vẫn là ignore.
+   - Tấm đã xử lý thôi là ignore: bản in thật trong đó được xoá, chỗ xoá vẫn ignore như trên thân.
+   - Vị trí logo lấy từ anchor của slot trong league pack (`limbs.ZONE_UV`). Với xác suất `layout_shuffle`, slot hiện brand khác.
+   - Tắt bằng `GENERIC_SYNTH_LIMBS=false` để so hai cách. Kích thước tấm (cm) và bề rộng tay, tất là [SL].
+   - Biến thể art theo kit: `brands.<id>.kit_logos` trong club pack (Paints & Lacquers: nhà xanh than, khách vàng, đọc từ kit sheet).
+   - Test: `tests/test_generic_synth_limbs.py` (người tổng hợp).
+
 ## 3. Quy ước nhãn
 
 Áp dụng cho cả dữ liệu giả lẫn nhãn người sau này. Các ngưỡng là [SL], cần chốt cùng người gán nhãn.
@@ -90,7 +100,7 @@ Một detector học bất cứ dấu hiệu nào tách được positive khỏi
 | Class | Một class `logo`: logo nhà tài trợ, huy hiệu, logo hãng may **in trên trang phục cầu thủ**. Biển quảng cáo, LED, đồ hoạ của đài, khán đài là **nền**. |
 | Box | Ôm sát **phần nhìn thấy** của logo. |
 | Positive | Thấy ≥ 40 % logo **và** cạnh ngắn ≥ 8 px ở frame gốc **và** ≥ 10 px ở input của detector (cạnh dài frame → 896) **và** mực đổi màu áo ≥ 25 (khoảng cách RGB trung bình). |
-| Ignore (mask, `iscrowd=1` + RLE, và `ignore/*.png`) | Người không dùng được (§2 bước 2) hoặc thấy mà không ghép được. Trên người đã dùng: tay, hai bên ngoài thân, dưới hông (logo thật còn ở đó). Bản in giả dưới ngưỡng positive. Chỗ logo thật đã xoá mà không có logo mới đè lên (có thể còn bóng). |
+| Ignore (mask, `iscrowd=1` + RLE, và `ignore/*.png`) | Người không dùng được (§2 bước 2) hoặc thấy mà không ghép được. Trên người đã dùng: tay, hai bên ngoài thân, dưới hông, trừ phần đã thành tấm quần, tay áo, tất (§2 bước 9). Bản in giả dưới ngưỡng positive. Chỗ logo thật đã xoá mà không có logo mới đè lên (có thể còn bóng). |
 | Nền | Mọi thứ còn lại: phần thân đã dùng, sọc, số áo, vết xoá giả. Mask ignore không bao giờ phủ lên positive hay phần còn lại của thân đã dùng, nên FP ở đó vẫn bị phạt. |
 
 Trainer phải bỏ loss của dự đoán chưa ghép GT có tâm nằm trong mask ignore, chứ không coi đó là nền.
@@ -203,7 +213,10 @@ Sau mỗi lần chạy, agent `synth-visual-reviewer` (`.claude/agents/`) đọc
 - **Độ đậm nét** đã sửa phần lấy mẫu điểm (§2 bước 6). Chưa chỉnh theo độ đậm của bản in thật trong video. `stroke_stats` trên crop nhỏ hơn 16 px không tin được.
 - **CRF chỉ là cận dưới** (chạm sàn lưới). Video nén mạnh hơn (stream mạng, bản ghi màn hình) chưa được thử.
 - **Xoá chưa sạch hết:** khoảng 1/3 logo thật xoá xong vẫn bị RF-DETR cũ nhận ra ở conf 0,5. Đã cho vào ignore, nhưng mất mẫu âm ở những chỗ đó. Sọc kết thúc giữa áo (không chạm biên) bị coi là bản in; nếu nhiều thì cả áo bị loại.
-- **Mới chỉ thân áo.** Logo ở vai, tay áo, quần, tất chưa được vẽ, và các vùng đó là ignore.
+- **Quần, tay áo, tất mới vẽ từ 2026-12-14** (§2 bước 9), chưa train lại và chưa đo trên ảnh thật. Số ở §4, §5 và lần train 1 là của bộ sinh chỉ vẽ thân.
+  - Sinh thử 65 frame từ 5 clip (`synth_frames.py --every-sec 2`) [ĐO-DA]: 110 positive, trong đó 8 ở quần, 3 ở tay áo, **0 ở tất**.
+  - Bước xoá để lại mảng loang rõ trên quần. Một số positive ở quần gần như không thấy mực. Cần sửa hai việc này trước khi train lại.
+- **`romantica black.jpg` rỗng (0 byte)** trong registry: Romantica đang chỉ được in bằng file chữ trắng.
 - Chỉ dùng logo của Bradford (16 brand). Review 05 khuyên thêm logo nguồn khác, và loại 16 brand này khỏi lần train dùng để đánh giá.
 - Chỉ có 5 clip chẩn đoán làm nền, đều là áo nhà Bradford hoặc đội khách cùng đài. Clip C và F để dành cho đánh giá.
 
