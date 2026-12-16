@@ -50,9 +50,6 @@ const TABS: Tab[] = [
   { id: 'overview',  label: 'Overview',          icon: TabIcon.overview },
   { id: 'videos',    label: 'Match Videos',      icon: TabIcon.videos },
   { id: 'brands',    label: 'Brand Insights',    icon: TabIcon.brands },
-  { id: 'commercial', label: 'Commercial Insights', icon: TabIcon.commercial },
-  { id: 'analytics', label: 'Analytics Report',  icon: TabIcon.analytics },
-  { id: 'body',      label: 'Body Segmentation', icon: TabIcon.body },
 ]
 
 export default function MatchSelector({ activeTab, onTabChange }: Props) {

@@ -126,7 +126,6 @@ export default function DashboardPage() {
         setResult(chosen.result)
         // Deep link from upload flow: land on the video detail, not the portfolio.
         if (params.get('analysis')) { setActiveTab('videos'); setPicked(chosen.id) }
-        if (params.get('tab') === 'commercial') setActiveTab('commercial')
       } catch {
         if (cancelled) return
         setBackend('down')
