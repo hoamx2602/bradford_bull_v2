@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { LogoResult } from '@/lib/types'
 import { formatSeconds, formatCurrency } from '@/lib/utils'
+import { pct, useShareOnly } from '@/lib/prefs'
 
 type SortKey = keyof Pick<LogoResult,
   'name' | 'totalExposureSeconds' | 'qualityExposureSeconds' | 'avgVisibilityScore' | 'segmentCount' | 'emvUsd'>
@@ -21,6 +22,7 @@ const COLS: { key: SortKey; label: string; align: 'left' | 'right' }[] = [
   { key: 'segmentCount',            label: 'Segments',          align: 'right' },
   { key: 'emvUsd',                  label: 'EMV',               align: 'right' },
 ]
+const SHARE_LABEL = 'EMV share'
 
 export default function LogoTable({ logos, onHighlight }: Props) {
   const [sortKey, setSortKey] = useState<SortKey>('emvUsd')
@@ -40,6 +42,8 @@ export default function LogoTable({ logos, onHighlight }: Props) {
   })
 
   const maxEmv = Math.max(...logos.map(l => l.emvUsd))
+  const share = useShareOnly()
+  const emvTotal = logos.reduce((s, l) => s + l.emvUsd, 0)
 
   const thStyle = (key: SortKey, align: 'left' | 'right'): React.CSSProperties => ({
     padding: '10px 14px',
@@ -69,7 +73,7 @@ export default function LogoTable({ logos, onHighlight }: Props) {
                 onClick={() => handleSort(col.key)}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  {col.label}
+                  {share && col.key === 'emvUsd' ? SHARE_LABEL : col.label}
                   {sortKey === col.key && (
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
                       {dir === 'desc'
@@ -162,7 +166,7 @@ export default function LogoTable({ logos, onHighlight }: Props) {
                     }} />
                   </div>
                   <span className="num" style={{ fontWeight: 600, color: 'var(--c-spark)', minWidth: 70, textAlign: 'right' }}>
-                    {formatCurrency(logo.emvUsd)}
+                    {share ? pct(logo.emvUsd, emvTotal) : formatCurrency(logo.emvUsd)}
                   </span>
                 </div>
               </td>

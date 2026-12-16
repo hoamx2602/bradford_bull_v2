@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Nav from '@/components/nav'
 import ValuationMethodPicker from '@/components/valuation-method'
+import { setShareOnly, useShareOnly } from '@/lib/prefs'
 import {
   getLocations, saveLocations, getAnchors, getBrands,
   getAiCriteriaOptions, getAiCriteria, saveAiCriteria,
@@ -53,6 +54,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 const emptyRow = (): LocationConfig => ({ name: '', anchorId: '', brandKey: '', brandKeyAway: '', humanPercentage: 0 })
 
 export default function SettingsPage() {
+  const shareOnly = useShareOnly()
   const [rows, setRows] = useState<LocationConfig[]>([])
   const [anchors, setAnchors] = useState<AnchorOption[]>([])
   const [brands, setBrands] = useState<BrandOption[]>([])
@@ -146,6 +148,18 @@ export default function SettingsPage() {
         )}
 
         {/* ── Location taxonomy + mapping ────────────────────────────── */}
+        <Section title="Display">
+          <label style={{ display: 'flex', gap: 12, alignItems: 'flex-start', cursor: 'pointer' }}>
+            <input type="checkbox" checked={shareOnly} onChange={e => setShareOnly(e.target.checked)} style={{ marginTop: 3 }} />
+            <span>
+              <span style={{ fontSize: 13, fontWeight: 600 }}>Show percentages only (hide EMV money values)</span>
+              <span style={{ display: 'block', fontSize: 12, color: 'var(--c-dim)', marginTop: 3 }}>
+                Money figures (EMV, CPM, EMV per 1,000 viewers, media value) are hidden. Brands and matches show their share of the total instead.
+              </span>
+            </span>
+          </label>
+        </Section>
+
         <Section title="Valuation method">
           <ValuationMethodPicker />
         </Section>

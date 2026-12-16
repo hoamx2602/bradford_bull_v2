@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import type { AnalysisResult } from '@/lib/types'
 import { getBrandColor } from '@/lib/mock-data'
 import { formatCurrency } from '@/lib/utils'
+import { useShareOnly } from '@/lib/prefs'
 
 interface Props {
   result: AnalysisResult
@@ -16,6 +17,7 @@ const INNER_RADIUS = 72
 
 export default function ExposurePieChart({ result }: Props) {
   const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const share = useShareOnly()
 
   const totalExposure = useMemo(
     () => result.logos.reduce((s, l) => s + l.totalExposureSeconds, 0),
@@ -205,14 +207,14 @@ export default function ExposurePieChart({ result }: Props) {
                   {slice.percentage}%
                 </div>
 
-                <div className="num" style={{
+                {!share && <div className="num" style={{
                   fontSize: 11,
                   color: 'var(--c-ghost)',
                   minWidth: 60,
                   textAlign: 'right',
                 }}>
                   {formatCurrency(slice.emv)}
-                </div>
+                </div>}
               </div>
             )
           })}

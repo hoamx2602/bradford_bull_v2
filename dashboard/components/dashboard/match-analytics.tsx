@@ -13,6 +13,7 @@ import KitMap from '@/components/kit/kit-map'
 import { SectionTable } from '@/components/dashboard/commercial-parts'
 import { ChartCard, Pick, RankBars, button, dim } from '@/components/dashboard/controls'
 import { getMatchCommercial, teamdetVideoUrl } from '@/lib/api'
+import { pct, useShareOnly } from '@/lib/prefs'
 import { formatCurrency, formatSeconds, currencyOf } from '@/lib/utils'
 import type { AnalysisResult, MatchCommercial, MatchEntry } from '@/lib/types'
 
@@ -21,20 +22,22 @@ type BrandMetric = 'emv' | 'exposure' | 'quality' | 'visibility' | 'segments'
 function BrandBreakdown({ result }: { result: AnalysisResult }) {
   const [metric, setMetric] = useState<BrandMetric>('exposure')
   const [table, setTable] = useState(false)
+  const share = useShareOnly()
+  const emvTotal = result.logos.reduce((s, l) => s + l.emvUsd, 0)
   const currency = currencyOf([result])
   const bars = result.logos.map(l => {
     const value = {
       emv: l.emvUsd, exposure: l.totalExposureSeconds, quality: l.qualityExposureSeconds,
       visibility: l.avgVisibilityScore, segments: l.segmentCount,
     }[metric]
-    const text = metric === 'emv' ? formatCurrency(value, currency) : metric === 'visibility' ? `${Math.round(value * 100)}%`
+    const text = metric === 'emv' ? (share ? pct(value, emvTotal) : formatCurrency(value, currency)) : metric === 'visibility' ? `${Math.round(value * 100)}%`
       : metric === 'segments' ? String(value) : formatSeconds(value)
     return { key: l.id, label: l.name, value, text }
   }).sort((a, b) => b.value - a.value)
   return (
     <ChartCard title="Brand breakdown" controls={<>
       <Pick label="Figure" value={metric} onChange={setMetric} width={190} options={[
-        ['exposure', 'Exposure time'], ['quality', 'Quality exposure'], ['emv', 'EMV'], ['visibility', 'Average visibility'], ['segments', 'Appearances']]} />
+        ['exposure', 'Exposure time'], ['quality', 'Quality exposure'], ['emv', share ? 'EMV share' : 'EMV'], ['visibility', 'Average visibility'], ['segments', 'Appearances']]} />
       <button style={button} aria-pressed={table} onClick={() => setTable(!table)}>{table ? 'Chart' : 'Table'}</button>
     </>}>
       {table ? <div style={{ overflowX: 'auto' }}><LogoTable logos={result.logos} /></div> : <RankBars bars={bars} />}

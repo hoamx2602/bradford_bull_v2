@@ -5,6 +5,7 @@
 
 import { useMemo, useState } from 'react'
 import { KpiCard } from '@/components/dashboard/ui'
+import { pct, useShareOnly } from '@/lib/prefs'
 import { TrendChart } from '@/components/dashboard/charts'
 import { ChartCard, PeriodSelect, Pick, Pager, RankBars, button, dim, td, th } from '@/components/dashboard/controls'
 import {
@@ -17,6 +18,7 @@ import type { MatchEntry } from '@/lib/types'
 const PAGE = 8
 const GROUPS: [Grouping, string][] = [['match', 'By match'], ['month', 'By month'], ['quarter', 'By quarter'], ['year', 'By year']]
 
+const MONEY: Metric[] = ['emv', 'perThousand', 'cpm']
 const money = (v: number | null) => (v == null ? '—' : formatCurrency(v))
 const cents = (v: number | null) => (v == null ? '—' : v.toFixed(2))
 const people = (v: number | null) => (v == null ? '—' : formatNumber(Math.round(v)))
@@ -27,17 +29,18 @@ export const METRIC_FORMAT: Record<Metric, (v: number | null) => string> = {
 
 function Averages({ matches }: { matches: MatchEntry[] }) {
   const [period, setPeriod] = useState('all')
+  const share = useShareOnly()
   const a = averages(inPeriod(matches, period))
   return (
-    <ChartCard title="Average per match" note={`${a.matches} ${a.matches === 1 ? 'match' : 'matches'}, ${money(a.totalEmv)} EMV in total`}
+    <ChartCard title="Average per match" note={`${a.matches} ${a.matches === 1 ? 'match' : 'matches'}${share ? '' : `, ${money(a.totalEmv)} EMV in total`}`}
       controls={<PeriodSelect matches={matches} value={period} onChange={setPeriod} />}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
-        <KpiCard label="EMV" value={money(a.emv)} accent
-          sub={a.unvalued ? `Over ${a.matches - a.unvalued} of ${a.matches}: no audience for the rest` : 'Equivalent media value'} />
+        {!share && <KpiCard label="EMV" value={money(a.emv)} accent
+          sub={a.unvalued ? `Over ${a.matches - a.unvalued} of ${a.matches}: no audience for the rest` : 'Equivalent media value'} />}
         <KpiCard label="Audience" value={people(a.audience)} sub={a.unsourced ? `${a.unsourced} of ${a.matches} without a source` : 'All with a source'} />
-        <KpiCard label="CPM" value={cents(a.cpm)} sub="Cost per 1,000 viewers, as entered" />
+        {!share && <KpiCard label="CPM" value={cents(a.cpm)} sub="Cost per 1,000 viewers, as entered" />}
         <KpiCard label="Quality exposure" value={secs(a.quality)} sub="Visibility-weighted logo time" />
-        <KpiCard label="EMV per 1,000 viewers" value={cents(a.perThousand)} sub="Value without the audience size" />
+        {!share && <KpiCard label="EMV per 1,000 viewers" value={cents(a.perThousand)} sub="Value without the audience size" />}
       </div>
     </ChartCard>
   )
@@ -51,6 +54,7 @@ function Comparison({ matches, onOpen }: { matches: MatchEntry[]; onOpen: (id: s
   const [by, setBy] = useState<Grouping>('match')
   const [sort, setSort] = useState<SortKey>('date')
   const [page, setPage] = useState(0)
+  const share = useShareOnly()
   const rows = useMemo(() => {
     const list = groupMatches(inPeriod(matches, period), by).map(g => ({
       key: g.key, label: g.label, count: g.matches.length, ...averages(g.matches),
@@ -58,6 +62,7 @@ function Comparison({ matches, onOpen }: { matches: MatchEntry[]; onOpen: (id: s
     }))
     return list.sort((a, b) => (sort === 'date' ? b.day.localeCompare(a.day) : (b[sort] ?? 0) - (a[sort] ?? 0)))
   }, [matches, period, by, sort])
+  const emvTotal = rows.reduce((s, r) => s + (r.emv ?? 0), 0)
   const max = (key: 'emv' | 'audience' | 'quality') => Math.max(1e-9, ...rows.map(r => r[key] ?? 0))
   const tops = { emv: max('emv'), audience: max('audience'), quality: max('quality') }
   const pages = Math.max(1, Math.ceil(rows.length / PAGE))
@@ -75,18 +80,19 @@ function Comparison({ matches, onOpen }: { matches: MatchEntry[]; onOpen: (id: s
 
   return (
     <ChartCard title="What is behind the value"
-      note={by === 'match' ? 'EMV grows with audience, CPM and quality exposure. Bars compare down each column.' : 'Averages per match in each period.'}
+      note={by === 'match' ? (share ? 'Share of the EMV of the matches listed. Bars compare down each column.' : 'EMV grows with audience, CPM and quality exposure. Bars compare down each column.') : 'Averages per match in each period.'}
       controls={<>
         <PeriodSelect matches={matches} value={period} onChange={reset(setPeriod)} />
         <Pick label="Group" value={by} onChange={reset(setBy)} options={GROUPS} width={130} />
         <Pick label="Sort" value={sort} onChange={reset(setSort)} width={170} options={[
-          ['date', 'Newest first'], ['emv', 'Highest EMV'], ['audience', 'Largest audience'], ['quality', 'Most exposure'], ['perThousand', 'Best per 1,000']]} />
+          ['date', 'Newest first'], ['emv', share ? 'Highest share' : 'Highest EMV'], ['audience', 'Largest audience'], ['quality', 'Most exposure'],
+          ...(share ? [] : [['perThousand', 'Best per 1,000'] as [SortKey, string]])]} />
       </>}>
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead><tr>
-            <th style={th}>{by === 'match' ? 'Match' : 'Period'}</th><th style={th}>EMV</th><th style={th}>Audience</th>
-            <th style={th}>Quality exposure</th><th style={th}>CPM</th><th style={th}>EMV per 1,000</th>
+            <th style={th}>{by === 'match' ? 'Match' : 'Period'}</th><th style={th}>{share ? 'Share of EMV' : 'EMV'}</th><th style={th}>Audience</th>
+            <th style={th}>Quality exposure</th>{!share && <><th style={th}>CPM</th><th style={th}>EMV per 1,000</th></>}
           </tr></thead>
           <tbody>
             {rows.slice(current * PAGE, (current + 1) * PAGE).map(r => (
@@ -97,11 +103,11 @@ function Comparison({ matches, onOpen }: { matches: MatchEntry[]; onOpen: (id: s
                     {by === 'match' ? `${r.day}, ${formatSeconds(r.footage)} video` : `${r.count} ${r.count === 1 ? 'match' : 'matches'}`}
                   </div>
                 </td>
-                {cell(r.emv, tops.emv, money(r.emv), true)}
+                {cell(r.emv, tops.emv, share ? (r.emv == null ? '—' : pct(r.emv, emvTotal)) : money(r.emv), true)}
                 {cell(r.audience, tops.audience, `${people(r.audience)}${r.unsourced ? ' *' : ''}`)}
                 {cell(r.quality, tops.quality, secs(r.quality))}
-                <td className="num" style={td}>{cents(r.cpm)}</td>
-                <td className="num" style={td}>{cents(r.perThousand)}</td>
+                {!share && <td className="num" style={td}>{cents(r.cpm)}</td>}
+                {!share && <td className="num" style={td}>{cents(r.perThousand)}</td>}
               </tr>
             ))}
           </tbody>
@@ -119,14 +125,17 @@ function Comparison({ matches, onOpen }: { matches: MatchEntry[]; onOpen: (id: s
 function Trend({ matches }: { matches: MatchEntry[] }) {
   const [period, setPeriod] = useState('all')
   const [by, setBy] = useState<Grouping>(() => (groupMatches(matches, 'month').length > 2 ? 'month' : 'match'))
-  const [metric, setMetric] = useState<Metric>('emv')
+  const share = useShareOnly()
+  const [picked, setMetric] = useState<Metric>('emv')
+  const options = METRICS.filter(m => !share || !MONEY.includes(m.id))
+  const metric = options.some(m => m.id === picked) ? picked : options[0].id
   const groups = groupMatches(inPeriod(matches, period), by)
   const values = groups.map(g => averages(g.matches)[metric])
   const label = METRICS.find(m => m.id === metric)!.label
   return (
     <ChartCard title={`${label} over time`} note={by === 'match' ? 'One point per match, oldest first.' : 'Average per match in each period.'}
       controls={<>
-        <Pick label="Figure" value={metric} onChange={setMetric} options={METRICS.map(m => [m.id, m.label] as [Metric, string])} width={200} />
+        <Pick label="Figure" value={metric} onChange={setMetric} options={options.map(m => [m.id, m.label] as [Metric, string])} width={200} />
         <Pick label="Group" value={by} onChange={setBy} options={GROUPS} width={130} />
         <PeriodSelect matches={matches} value={period} onChange={setPeriod} />
       </>}>
@@ -142,6 +151,7 @@ type BrandMetric = 'emv' | 'quality' | 'exposure' | 'visibility' | 'matches'
 
 function Brands({ matches }: { matches: MatchEntry[] }) {
   const [period, setPeriod] = useState('all')
+  const share = useShareOnly()
   const [metric, setMetric] = useState<BrandMetric>('emv')
   const [all, setAll] = useState(false)
   const scope = inPeriod(matches, period)
@@ -151,17 +161,17 @@ function Brands({ matches }: { matches: MatchEntry[] }) {
   })[metric]
   const total = brands.reduce((s, b) => s + value(b), 0)
   const additive = metric === 'emv' || metric === 'quality' || metric === 'exposure'
-  const text = (v: number) => metric === 'emv' ? money(v) : metric === 'visibility' ? `${Math.round(v * 100)}%`
+  const text = (v: number) => metric === 'emv' ? (share ? pct(v, total) : money(v)) : metric === 'visibility' ? `${Math.round(v * 100)}%`
     : metric === 'matches' ? `${v} of ${scope.length}` : formatSeconds(v)
   const bars = brands.map(b => ({
     key: b.key, label: b.name, value: value(b), text: text(value(b)),
-    sub: additive && total ? `${((100 * value(b)) / total).toFixed(1)}% share` : undefined,
+    sub: additive && total && !(share && metric === 'emv') ? `${((100 * value(b)) / total).toFixed(1)}% share` : undefined,
   })).sort((a, b) => b.value - a.value)
   return (
     <ChartCard title="Brands" note="All matches in the period."
       controls={<>
         <Pick label="Figure" value={metric} onChange={setMetric} width={190} options={[
-          ['emv', 'EMV'], ['quality', 'Quality exposure'], ['exposure', 'Exposure time'], ['visibility', 'Average visibility'], ['matches', 'Matches appeared']]} />
+          ['emv', share ? 'EMV share' : 'EMV'], ['quality', 'Quality exposure'], ['exposure', 'Exposure time'], ['visibility', 'Average visibility'], ['matches', 'Matches appeared']]} />
         <PeriodSelect matches={matches} value={period} onChange={setPeriod} />
       </>}>
       <RankBars bars={all ? bars : bars.slice(0, 8)} />

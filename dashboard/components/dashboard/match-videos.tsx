@@ -9,6 +9,7 @@ import { KpiCard } from '@/components/dashboard/ui'
 import { Pick, button, dim, panel, primary } from '@/components/dashboard/controls'
 import { reportUrl } from '@/lib/api'
 import { matchDay } from '@/lib/portfolio'
+import { useShareOnly } from '@/lib/prefs'
 import { filterMatches, formatCurrency, formatDate, formatNumber, formatSeconds, currencyOf } from '@/lib/utils'
 import type { MatchEntry } from '@/lib/types'
 
@@ -22,6 +23,7 @@ const SORTS: Record<VideoSort, (a: MatchEntry, b: MatchEntry) => number> = {
 const label: React.CSSProperties = { display: 'block', fontSize: 10, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--c-dim)', marginBottom: 5 }
 
 function Finder({ matches, onPick }: { matches: MatchEntry[]; onPick: (id: string) => void }) {
+  const share = useShareOnly()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [from, setFrom] = useState('')
@@ -72,7 +74,7 @@ function Finder({ matches, onPick }: { matches: MatchEntry[]; onPick: (id: strin
                 <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.eventName}</span>
                 <span className="num" style={{ ...dim, width: 90 }}>{matchDay(m)}</span>
                 <span className="num" style={{ ...dim, width: 76, textAlign: 'right' }}>{formatSeconds(m.durationSeconds)}</span>
-                <span className="num" style={{ ...dim, width: 84, textAlign: 'right' }}>{formatCurrency(m.totalEmv, currencyOf([m.result]))}</span>
+                {!share && <span className="num" style={{ ...dim, width: 84, textAlign: 'right' }}>{formatCurrency(m.totalEmv, currencyOf([m.result]))}</span>}
               </button>
             ))}
             {!found.length && <div style={{ ...dim, padding: '10px' }}>No match found.</div>}
@@ -113,6 +115,7 @@ function Title({ match, onRename }: { match: MatchEntry; onRename: (id: string, 
 }
 
 function Summary({ match }: { match: MatchEntry }) {
+  const share = useShareOnly()
   const r = match.result
   const exposure = r.logos.reduce((s, l) => s + l.totalExposureSeconds, 0)
   const top = [...r.logos].sort((a, b) => b.qualityExposureSeconds - a.qualityExposureSeconds)[0]
@@ -126,12 +129,12 @@ function Summary({ match }: { match: MatchEntry }) {
       <KpiCard label="Top logo" value={top?.name ?? '—'} sub={top ? `${formatSeconds(top.totalExposureSeconds)} on screen` : undefined} />
       {r.metadata.qiPct != null && r.metadata.fullMediaValue != null && (
         <>
-          <KpiCard label="100% media value" value={formatCurrency(r.metadata.fullMediaValue, currencyOf([r]))} sub="All time on screen, faint logos included" />
+          {!share && <KpiCard label="100% media value" value={formatCurrency(r.metadata.fullMediaValue, currencyOf([r]))} sub="All time on screen, faint logos included" />}
           <KpiCard label="QI score" value={`${r.metadata.qiPct}%`} sub="Average quality of the logo time" />
         </>
       )}
-      <KpiCard label={r.metadata.valuationMethod === 'qi' ? 'EMV (QI)' : 'EMV'} value={r.metadata.valuationUnavailable ? '—' : emv} accent
-        sub={r.metadata.valuationUnavailable ? 'Too old to score with QI' : `${formatNumber(r.metadata.audienceSize)} viewers, CPM ${r.metadata.cpmBase}`} />
+      {!share && <KpiCard label={r.metadata.valuationMethod === 'qi' ? 'EMV (QI)' : 'EMV'} value={r.metadata.valuationUnavailable ? '—' : emv} accent
+        sub={r.metadata.valuationUnavailable ? 'Too old to score with QI' : `${formatNumber(r.metadata.audienceSize)} viewers, CPM ${r.metadata.cpmBase}`} />}
     </div>
   )
 }
