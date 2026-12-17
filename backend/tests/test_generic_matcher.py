@@ -348,3 +348,11 @@ def test_render_is_composition_then_the_shared_camera():
     canvas.paste(logo, (6, 6), logo)
     b = G.camera(canvas, 16 / 20, np.random.default_rng(5), motion=0.15, cast=0.25)
     assert np.array_equal(np.asarray(a), np.asarray(b))
+
+
+def test_embedder_accepts_the_bare_gpu_index_of_resolve_device():
+    # resolve_device returns "0" on a CUDA machine; torch's .to("0") raises
+    from app.generic.matcher_b0 import Embedder
+
+    assert Embedder("any", device="0").device == "cuda:0"
+    assert Embedder("any", device="mps").device == "mps"

@@ -23,6 +23,8 @@ class Embedder:
     """Frozen image tower of a SigLIP-family model; L2-normalised embeddings."""
 
     def __init__(self, model_name: str, device: str = "cpu", batch: int = 64):
+        # resolve_device gives ultralytics' bare GPU index, which torch rejects
+        device = f"cuda:{device}" if device.isdigit() else device
         self.model_name, self.device, self.batch = model_name, device, batch
         self._model = self._proc = None
 
