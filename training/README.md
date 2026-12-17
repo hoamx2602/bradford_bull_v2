@@ -36,6 +36,17 @@ python scripts/synth_export_rfdetr.py --src <DATA_ROOT>/datasets/synth_train_202
 
 Upload file zip lên Drive (`MyDrive/bradford_synth/`) rồi chạy notebook. Notebook chạy được cả trong VS Code (extension Google Colab), nhưng code vẫn chạy trên máy Colab: dữ liệu phải nằm trên Drive hoặc ở một link tải được.
 
+## Phân loại brand chỉ bằng logo synthetic (docs/design/15)
+
+`train_brand_classifier.py` train ConvNeXt-Tiny (và một linear head trên SigLIP 2) trên mẫu của `backend/scripts/synth_kit_paste.py`, rồi đo trên crop thật đã gán nhãn. Có nhánh train bằng crop thật (2 fold theo nguồn video) để so sánh. Số bước train cố định, không chọn model theo tập thử.
+
+```
+python train_brand_classifier.py --synth <DATA_ROOT>/datasets/<tập synth>/samples \
+    --real <DATA_ROOT>/results/<crop thật> --out <DATA_ROOT>/models/runs/<tên>
+```
+
+`--real` là thư mục có `crops.json` (`label`, `file`, `source`) và `crops/`. Kết quả ghi vào `report.json`.
+
 ## prepare_data.py
 
 Converts `<DATA_ROOT>/datasets/logo-dataset/train/_annotations.coco.json` (COCO)
