@@ -73,7 +73,7 @@ MAX_SUBJECT = 100
 
 # ── git helpers ──────────────────────────────────────────────────────────────
 def git(*args: str, check: bool = True) -> str:
-    r = subprocess.run(["git", *args], capture_output=True, text=True)
+    r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if check and r.returncode != 0:
         raise SystemExit(f"repo-guard: git {' '.join(args)} failed: {r.stderr.strip()}")
     return r.stdout
