@@ -126,8 +126,10 @@ def main() -> int:
         sys.exit(f"no club pack {args.club!r}")
     pack, base = entry.pack, entry.base_dir
     slots = reg.slots_for(pack)
-    logos = {k: [G.load_logo(base / f) for f in b.logos_on(args.kit) if not image_problem(base / f)]
-             for k, b in pack.brands.items()}
+    if args.kit not in pack.kits:
+        sys.exit(f"{args.club} has no kit {args.kit!r}; kits: {', '.join(pack.kits)}")
+    logos = {k: [G.load_logo(base / f) for f in files if not image_problem(base / f)]
+             for k, files in pack.artwork_on(args.kit).items()}
     seg = YOLO(resolve_weights(s.generic_synth_frame_seg_model))
     pose = YOLO(resolve_weights(s.generic_synth_frame_pose_model))
     dev = pick_device()

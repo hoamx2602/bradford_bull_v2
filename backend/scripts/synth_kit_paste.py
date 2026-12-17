@@ -6,7 +6,7 @@ Writes OUT/samples/<brand>/NNNN.jpg, OUT/compare.jpg (synthetic | real per brand
 and OUT/summary.json. Real crops come from an E0 run folder (crops.json + crops/).
 
 Usage (from backend/):
-    python scripts/synth_kit_paste.py
+    python scripts/synth_kit_paste.py --kit home
     python scripts/synth_kit_paste.py --club bradford_bulls --real DATA/results/e0_2026-12-09
 """
 from __future__ import annotations
@@ -31,6 +31,7 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=DATA_ROOT / "results" / "synth_kit_2026-12-09")
     ap.add_argument("--real", type=Path, default=DATA_ROOT / "results" / "e0_2026-12-09",
                     help="E0 folder with crops.json and crops/ (real crops for the sheet)")
+    ap.add_argument("--kit", help="one kit of the club pack; all kits when omitted")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     s = get_settings()
@@ -39,7 +40,10 @@ def main() -> int:
     if entry is None:
         sys.exit(f"no club pack {args.club!r}")
     brands = sorted(entry.pack.brands)
-    views, fabric = kit_paste.club_kit_views(entry, brands, s, seed=args.seed)
+    if args.kit and args.kit not in entry.pack.kits:
+        sys.exit(f"{args.club} has no kit {args.kit!r}; kits: {', '.join(entry.pack.kits)}")
+    views, fabric = kit_paste.club_kit_views(entry, brands, s, kits=[args.kit] if args.kit else None,
+                                             seed=args.seed)
     print(f"fabric: {fabric}")
     for b in brands:
         print(f"  {b:22} {len(views.get(b, []))} views")
@@ -56,7 +60,7 @@ def main() -> int:
                 real[c["label"]].append(Image.open(args.real / "crops" / c["file"]))
     kit_paste.compare_sheet(views, real).save(args.out / "compare.jpg", quality=90)
     (args.out / "summary.json").write_text(json.dumps({
-        "club": args.club, "validFrom": entry.pack.valid_from.isoformat(), "fabric": fabric,
+        "club": args.club, "kit": args.kit, "validFrom": entry.pack.valid_from.isoformat(), "fabric": fabric,
         "views": {b: len(v) for b, v in views.items()},
         "settings": {"bend_max": s.generic_synth_bend_max, "fold_amp": s.generic_synth_fold_amp,
                      "fold_shade": s.generic_synth_fold_shade,

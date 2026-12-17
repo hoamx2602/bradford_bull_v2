@@ -478,6 +478,9 @@ class Settings(BaseSettings):
     # taken per kit picture; colour spread (0-255) allowed inside one window.
     generic_synth_logo_width: list[float] = [0.4, 0.75]
     generic_synth_patches_per_picture: int = Field(default=24, ge=1)
+    # Detail a kit sample keeps: drawn at this share of its size and upscaled
+    # back (min, max), as a broadcast crop is softer than its pixel count.
+    generic_synth_soften: list[float] = [0.55, 0.85]
     generic_synth_fabric_colour_tol: float = Field(default=40.0, gt=0)
     # View angles of the printed shirt (design/15 §2.5), estimates [SL] until pose
     # statistics of full matches replace them: in-plane lean mostly upright
@@ -485,10 +488,10 @@ class Settings(BaseSettings):
     # players on the ground); body turned away up to YAW_MAX; camera elevation
     # and torso lean up to PITCH_MAX; camera distance in window sizes (far =
     # nearly affine, as broadcast cameras are).
-    generic_synth_roll_sd_deg: float = Field(default=15.0, ge=0, le=90)
-    generic_synth_roll_wide_share: float = Field(default=0.15, ge=0, le=1)
+    generic_synth_roll_sd_deg: float = Field(default=10.0, ge=0, le=90)
+    generic_synth_roll_wide_share: float = Field(default=0.05, ge=0, le=1)
     generic_synth_roll_max_deg: float = Field(default=90.0, ge=0, le=180)
-    generic_synth_yaw_max_deg: float = Field(default=60.0, ge=0, le=80)
+    generic_synth_yaw_max_deg: float = Field(default=45.0, ge=0, le=80)
     generic_synth_pitch_max_deg: float = Field(default=30.0, ge=0, le=80)
     generic_synth_view_focal: float = Field(default=4.0, gt=0.5)
     # Synthetic frames (design/16): prints drawn on players of real frames.

@@ -17,9 +17,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-# A file without alpha whose 1-px border is this uniform (max channel std, 0-255)
-# is treated as a logo on a plain background, and the background is keyed out.
-_BORDER_STD_MAX = 12.0
+# A file without alpha whose 1-px border is mostly one colour is treated as a
+# logo on a plain background, and that colour is keyed out.
+_BORDER_TOL = 20.0            # a border pixel this close to the median is background
+_BORDER_BG_SHARE = 0.7        # keyed when this share of the border is background
 
 
 def load_logo(path: Path) -> Image.Image:
@@ -41,8 +42,10 @@ def _key_out_border(rgb: Image.Image) -> Image.Image:
     a = np.asarray(rgb, dtype=np.float32)
     border = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
     out = np.dstack([a, np.full(a.shape[:2], 255.0)])
-    if border.std(axis=0).max() <= _BORDER_STD_MAX:
-        bg = np.median(border, axis=0)
+    bg = np.median(border, axis=0)
+    # A share, not a spread: artwork trimmed to the mark has mark pixels on the
+    # border, and the plate then stayed on the print (acs, bartercard JPEGs).
+    if (np.abs(border - bg).max(axis=1) <= _BORDER_TOL).mean() >= _BORDER_BG_SHARE:
         dist = np.abs(a - bg).max(axis=2)
         out[..., 3] = np.clip((dist - 10.0) * 255.0 / 40.0, 0, 255)   # soft edge 10..50
     return Image.fromarray(out.astype(np.uint8), "RGBA")
@@ -292,16 +295,23 @@ def render(logo: Image.Image, bg: tuple[int, int, int], short_px: int,
 
 
 def camera(canvas: Image.Image, scale: float, rng: np.random.Generator,
-           motion: float = 0.0, cast: float = 0.0, perspective: float = 0.08) -> Image.Image:
+           motion: float = 0.0, cast: float = 0.0, perspective: float = 0.08,
+           soften: float = 1.0) -> Image.Image:
     """What the broadcast chain does to a crop-sized `canvas`: mild perspective,
     optional motion blur and colour cast, downscale by `scale` (box filter, as a
-    sensor integrates), a little focus blur and JPEG."""
+    sensor integrates), a little focus blur and JPEG. With `soften` < 1 the
+    result only holds the detail of that share of its pixels, as upscaled and
+    compressed video does."""
     canvas = _perspective(canvas, rng, strength=perspective)
     if motion > 0:
         canvas = _motion_blur(canvas, rng, motion)
     canvas = _colour_cast(canvas, rng, cast)
     size = (max(4, round(canvas.width * scale)), max(4, round(canvas.height * scale)))
-    small = canvas.resize(size, Image.Resampling.BOX)
+    if soften < 1.0:
+        coarse = (max(2, round(size[0] * soften)), max(2, round(size[1] * soften)))
+        small = canvas.resize(coarse, Image.Resampling.BOX).resize(size, Image.Resampling.BICUBIC)
+    else:
+        small = canvas.resize(size, Image.Resampling.BOX)
     radius = float(rng.uniform(0.0, 0.8))
     if radius > 0.2:
         small = small.filter(ImageFilter.GaussianBlur(radius))

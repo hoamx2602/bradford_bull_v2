@@ -33,6 +33,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from app.generic import gallery as G
+from app.generic.synth import print_on
 from app.generic.registry.loader import Entry
 from app.generic.registry.validator import image_problem
 
@@ -265,7 +266,7 @@ def paste(logo: Image.Image, patch: Image.Image, rng: np.random.Generator, *, be
 
 
 def crop_view(sample: KitSample, short_px: int, rng: np.random.Generator, pad: float,
-              motion: float, cast: float) -> Image.Image:
+              motion: float, cast: float, soften: float = 1.0) -> Image.Image:
     """The sample cut like a detection crop (`pad` x the box's long side around
     it) and passed through the camera chain to a logo short side of `short_px`.
     No extra perspective jitter: the view angles are already in the sample
@@ -275,11 +276,12 @@ def crop_view(sample: KitSample, short_px: int, rng: np.random.Generator, pad: f
     W, H = sample.image.size
     crop = sample.image.crop((max(0, x0 - m), max(0, y0 - m), min(W, x1 + m), min(H, y1 + m)))
     return G.camera(crop, short_px / max(1, min(x1 - x0, y1 - y0)), rng, motion=motion, cast=cast,
-                    perspective=0.0)
+                    perspective=0.0, soften=soften)
 
 
 def views(logo: Image.Image, fabrics: list[list[Image.Image]], sizes_px: list[int], per_size: int,
-          seed: int, settings, tries: int = 4) -> list[Image.Image]:
+          seed: int, settings, tries: int = 4,
+          width_frac: tuple[float, float] | None = None) -> list[Image.Image]:
     """`per_size` kit-pasted camera views of one logo file per size. Each view
     picks a fabric group (one kit picture) uniformly, then a patch in it, so a
     picture with more plain windows does not get more views. Patches the logo
@@ -301,12 +303,13 @@ def views(logo: Image.Image, fabrics: list[list[Image.Image]], sizes_px: list[in
                             fold_shade=settings.generic_synth_fold_shade,
                             print_visible=settings.generic_synth_print_visible,
                             max_solidity=settings.generic_gallery_mono_max_solidity,
-                            width_frac=tuple(settings.generic_synth_logo_width))
+                            width_frac=width_frac or tuple(settings.generic_synth_logo_width))
                 if smp is not None:
                     smp = VP.turn(smp, VP.sample_angles(rng, settings), settings.generic_synth_view_focal)
                 if smp is not None:
                     out.append(crop_view(smp, size, rng, settings.generic_crop_pad,
-                                         settings.generic_gallery_motion, settings.generic_gallery_cast))
+                                         settings.generic_gallery_motion, settings.generic_gallery_cast,
+                                         float(rng.uniform(*settings.generic_synth_soften))))
                     break
     return out
 
@@ -315,10 +318,15 @@ def club_kit_views(entry: Entry, brands: list[str], settings, kits: list[str] | 
                    seed: int = 0) -> tuple[dict[str, list[Image.Image]], dict[str, str]]:
     """Kit-pasted views of `brands` of one club pack version on the fabric of
     `kits` (all kits when None; a match's Fixture Pack says which one is worn):
-    brand -> views, and per kit picture where its fabric came from."""
+    brand -> views, and per kit picture where its fabric came from.
+
+    A kit's artwork (`ClubPack.artwork_on`) is printed on that kit's fabric
+    only: home colours never land on the away shirt, and a brand that is not
+    worn on a kit gets no view of it. A brand with `Kit.print_on` is printed on
+    those windows (with their keyline) instead of the kit's plain fabric."""
     pack, base = entry.pack, entry.base_dir
     rng = np.random.default_rng(seed)
-    fabrics: list[list[Image.Image]] = []
+    fabrics: dict[str, list[list[Image.Image]]] = {}
     sources: dict[str, str] = {}
     for name, kit in pack.kits.items():
         if kits is not None and name not in kits:
@@ -326,16 +334,23 @@ def club_kit_views(entry: Entry, brands: list[str], settings, kits: list[str] | 
         for img in kit.images:
             got, src = fabric_patches(base / img.file, settings.generic_synth_patches_per_picture, rng,
                                       colour_tol=settings.generic_synth_fabric_colour_tol)
-            fabrics.append(got)
+            fabrics.setdefault(name, []).append(got)
             sources[img.file] = f"{src}:{len(got)}"
     out: dict[str, list[Image.Image]] = {}
+    worn = {name: pack.artwork_on(name) for name in fabrics}
     for key in brands:
-        brand = pack.brands.get(key)
-        files = [f for f in (brand.logos if brand else []) if not image_problem(base / f)]
-        ims = [im for i, f in enumerate(files)
-               for im in views(G.load_logo(base / f), fabrics, settings.generic_synth_sizes_px,
-                               settings.generic_synth_views_per_size, seed=seed + i,
-                               settings=settings)]
+        prints = [(name, f) for name in fabrics for f in worn[name].get(key, [])
+                  if not image_problem(base / f)]
+        ims = []
+        for i, (name, f) in enumerate(prints):
+            art, groups, width = G.load_logo(base / f), fabrics[name], None
+            if surf := pack.kits[name].print_on.get(key):
+                groups, width = print_on.windows(base, surf, rng), surf.logo_width
+                if surf.keyline:
+                    art = print_on.keyline(art, surf.keyline)
+            ims += views(art, groups, settings.generic_synth_sizes_px,
+                         settings.generic_synth_views_per_size, seed=seed + i, settings=settings,
+                         width_frac=width)
         if ims:
             out[key] = ims
     return out, sources

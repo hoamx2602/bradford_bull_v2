@@ -150,7 +150,9 @@ def _club_files(pack: ClubPack, where: str, base: Path | None) -> list[Issue]:
         for v in ("front", "back"):
             if v not in views:
                 out.append(_err("kit_view_missing", kw, f"thiếu ảnh mặt {v}"))
-        out += _check_files(kw, base, [img.file for img in kit.images], "kit_image_bad")
+        pictures = [img.file for img in kit.images]
+        pictures += sorted({w.file for s in kit.print_on.values() for w in s.windows})
+        out += _check_files(kw, base, pictures, "kit_image_bad")
 
     owner: dict[str, str] = {}          # logo file digest -> brand
     names: dict[str, str] = {}          # normalised name -> brand

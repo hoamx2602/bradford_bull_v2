@@ -141,10 +141,28 @@ class KitLayout(_Strict):
         return self
 
 
+class FabricWindow(_Strict):
+    """A logo-free piece of a kit picture or of a photo of the real shirt."""
+
+    file: RelPath
+    box: PictureBox
+
+
+class PrintSurface(_Strict):
+    """What one brand's print sits on, for the synthetic samples (design/15)."""
+
+    windows: list[FabricWindow] = Field(min_length=1)
+    keyline: Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")] | None = None
+    # logo width as a share of the window (min, max)
+    logo_width: tuple[float, float] = (0.6, 0.9)
+
+
 class Kit(_Strict):
     name: str = ""
     images: list[KitImage] = Field(min_length=1)
     layout: KitLayout = KitLayout()
+    # brand -> its surface, where the plain fabric of `images` is not what it is printed on
+    print_on: dict[Id, PrintSurface] = {}
 
 
 class Brand(_Strict):
@@ -181,6 +199,20 @@ class ClubPack(_Strict):
     # Positions this club uses that the league regulation does not draw
     # (declared on purpose, unlike a misspelt slot id, which is an error).
     extra_slots: dict[Id, Slot] = {}
+
+    @model_validator(mode="after")
+    def _print_on_known_brands(self) -> ClubPack:
+        for kit_id, kit in self.kits.items():
+            if unknown := sorted(set(kit.print_on) - set(self.brands)):
+                raise ValueError(f"kits.{kit_id}.print_on names unknown brands: {', '.join(unknown)}")
+        return self
+
+    def artwork_on(self, kit: str) -> dict[str, list[str]]:
+        """Brand -> artwork files, for the brands worn on `kit` only. KeyError
+        for a kit the club does not have."""
+        if kit not in self.kits:
+            raise KeyError(f"{self.club} has no kit {kit!r}")
+        return {key: b.logos_on(kit) for key, b in self.brands.items() if b.slots.get(kit)}
 
 
 class TeamKit(_Strict):

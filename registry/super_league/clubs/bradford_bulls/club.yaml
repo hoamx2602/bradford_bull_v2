@@ -35,6 +35,40 @@ kits:
         - {name: Shorts Back, box: [0.7021, 0.6847, 0.1185, 0.0727], slots: [shorts_back_upper]}
         - {name: Socks Top, box: [0.4355, 0.2993, 0.1246, 0.0517], slots: [sock_upper]}
         - {name: Socks Bottom, box: [0.4416, 0.6170, 0.1254, 0.0320], slots: [sock_lower]}
+    # What a print sits on where the plain (white) fabric is not it: logo-free windows
+    # of two photos of the real shirt (design/15).
+    print_on:
+      chadlaw:
+        keyline: "#ffffff"
+        windows:
+          - {file: kits/home-photo-1.jpg, box: [0.4606, 0.1874, 0.0675, 0.0937]}
+          - {file: kits/home-photo-1.jpg, box: [0.4750, 0.2156, 0.0875, 0.1125]}
+          - {file: kits/home-photo-2.jpg, box: [0.4500, 0.1874, 0.0625, 0.0937]}
+      atm:
+        keyline: "#ffffff"
+        windows:
+          - {file: kits/home-photo-1.jpg, box: [0.4606, 0.1874, 0.0675, 0.0937]}
+          - {file: kits/home-photo-1.jpg, box: [0.4750, 0.2156, 0.0875, 0.1125]}
+          - {file: kits/home-photo-2.jpg, box: [0.4500, 0.1874, 0.0625, 0.0937]}
+      romantica:
+        windows:
+          - {file: kits/home-photo-1.jpg, box: [0.4606, 0.1874, 0.0675, 0.0937]}
+          - {file: kits/home-photo-1.jpg, box: [0.4750, 0.2156, 0.0875, 0.1125]}
+          - {file: kits/home-photo-2.jpg, box: [0.4500, 0.1874, 0.0625, 0.0937]}
+      mna_cladding:
+        windows:
+          - {file: kits/home-photo-2.jpg, box: [0.4125, 0.1031, 0.0750, 0.0750]}
+          - {file: kits/home-photo-2.jpg, box: [0.4500, 0.1125, 0.0875, 0.0843]}
+          - {file: kits/home-photo-1.jpg, box: [0.4875, 0.0843, 0.0750, 0.0750]}
+      mna_support_service:
+        windows:
+          - {file: kits/home-photo-2.jpg, box: [0.4125, 0.1031, 0.0750, 0.0750]}
+          - {file: kits/home-photo-2.jpg, box: [0.4500, 0.1125, 0.0875, 0.0843]}
+          - {file: kits/home-photo-1.jpg, box: [0.4875, 0.0843, 0.0750, 0.0750]}
+      bartercard:
+        windows:
+          - {file: kits/home-photo-1.jpg, box: [0.5500, 0.3093, 0.0750, 0.1031]}
+          - {file: kits/home-photo-1.jpg, box: [0.5938, 0.4217, 0.0750, 0.0769]}
   away:
     name: Away (black)
     images: [{file: kits/away.jpg, views: [front, back]}]
@@ -79,7 +113,7 @@ brands:
     slots: {home: [chest_upper_centre, sock_lower], away: [chest_upper_centre, sock_lower]}
   romantica:
     name: Romantica
-    logos: ["logos/Romantica Beds - Logo FINAL WHITE.jpg"]
+    logos: ["logos/romantica.png"]
     slots: {home: [chest_upper_r], away: [chest_upper_r]}
   bradford-bulls:
     name: Bradford Bulls crest
@@ -96,11 +130,13 @@ brands:
     slots: {home: [collar_front_l], away: [collar_front_l]}
   fairway:
     name: Fairway
-    logos: ["logos/fairway.jpg"]
+    logos: ["logos/fairway-home.jpg", "logos/fairway-away.png"]
+    kit_logos: {home: ["logos/fairway-home.jpg"], away: ["logos/fairway-away.png"]}   # colours as on the kit sheets
     slots: {home: [collar_back], away: [collar_back]}
   chadlaw:
     name: Chadwick Lawrence
-    logos: ["logos/chadlaw-home.png"]
+    logos: ["logos/chadlaw-home.png", "logos/chadlaw-away.png"]
+    kit_logos: {home: ["logos/chadlaw-home.png"], away: ["logos/chadlaw-away.png"]}   # colours as on the kit sheets
     slots: {home: [shoulder_r], away: [shoulder_r]}
   atm:
     name: ATM Hospitality
@@ -108,7 +144,8 @@ brands:
     slots: {home: [shoulder_l], away: [shoulder_l]}
   bartercard:
     name: Bartercard
-    logos: ["logos/bartercard-home.jpg"]
+    logos: ["logos/bartercard-home.jpg", "logos/bartercard-away.png"]
+    kit_logos: {home: ["logos/bartercard-home.jpg"], away: ["logos/bartercard-away.png"]}   # colours as on the kit sheets
     slots: {home: [sleeve_l], away: [sleeve_l]}
   mcp:
     name: MCP
@@ -117,11 +154,13 @@ brands:
     slots: {home: [back_upper], away: [back_upper]}
   asc_group:
     name: ACS Group
-    logos: ["logos/acs_group-home.jpg"]
+    logos: ["logos/acs_group-home.jpg", "logos/acs_group-away.png"]
+    kit_logos: {home: ["logos/acs_group-home.jpg"], away: ["logos/acs_group-away.png"]}   # colours as on the kit sheets
     slots: {home: [back_lower], away: [back_lower]}
   klg:
     name: KLG Europe
-    logos: ["logos/klg-home.png"]
+    logos: ["logos/klg-home.png", "logos/klg-away.png"]
+    kit_logos: {home: ["logos/klg-home.png"], away: ["logos/klg-away.png"]}   # colours as on the kit sheets
     slots: {home: [shorts_back_upper], away: [shorts_back_upper]}
   cch:
     name: Cedar Court Hotels
@@ -140,5 +179,6 @@ brands:
     slots: {home: [shorts_back_r], away: [shorts_back_r]}
   em_workwear:
     name: EM Workwear
-    logos: ["logos/em-workwear.png"]
+    logos: ["logos/em-workwear-home.png", "logos/em-workwear-away.png"]
+    kit_logos: {home: ["logos/em-workwear-home.png"], away: ["logos/em-workwear-away.png"]}   # colours as on the kit sheets
     slots: {home: [sock_upper], away: [sock_upper]}

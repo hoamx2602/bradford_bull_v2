@@ -176,3 +176,52 @@ def test_club_views_use_the_synthetic_size_list_not_the_gallery_one(tmp_path, mo
     monkeypatch.setattr(K, "crop_view", lambda smp, size, *a: seen.append(size) or real_view(smp, size, *a))
     out, _ = K.club_kit_views(Entry(pack, tmp_path / "club.yaml"), ["acme"], s)
     assert seen == [40, 128] and len(out["acme"]) == 2
+
+
+def test_each_kit_prints_only_its_own_artwork_on_its_own_fabric(monkeypatch, tmp_path):
+    # Logos of every kit used to be printed on the fabric of every kit
+    # (home colours on the black away shirt, away-only sponsors on the home one).
+    from app.generic.registry.loader import Entry
+    from app.generic.registry.schema import ClubPack
+
+    (tmp_path / "logos").mkdir()
+    widths = {"h.png": 10, "a.png": 20, "x.png": 30}
+    for name, w in widths.items():
+        Image.new("RGBA", (w, 10), (255, 0, 0, 255)).save(tmp_path / "logos" / name)
+    pack = ClubPack.model_validate({
+        "club": "tiny", "name": "Tiny", "league": "super_league", "season": "2026",
+        "valid_from": "2026-01-01", "placements_source": "club_confirmed",
+        "kits": {k: {"images": [{"file": f"kits/{k}.png", "views": ["front"]}]} for k in ("home", "away")},
+        "brands": {
+            "both": {"name": "Both", "logos": ["logos/h.png", "logos/a.png"],
+                     "kit_logos": {"home": ["logos/h.png"], "away": ["logos/a.png"]},
+                     "slots": {"home": ["chest_main"], "away": ["chest_main"]}},
+            "awayonly": {"name": "Away only", "logos": ["logos/x.png"], "slots": {"away": ["back_upper"]}}}})
+    monkeypatch.setattr(K, "fabric_patches", lambda path, *a, **k: ([path.stem], "test"))
+    seen = []
+    monkeypatch.setattr(K, "views", lambda logo, groups, *a, **k: seen.append((logo.width, groups)) or [logo])
+    entry = Entry(pack, tmp_path / "club.yaml")
+    brands, s = ["awayonly", "both"], get_settings()
+
+    out, _ = K.club_kit_views(entry, brands, s, kits=["home"])
+    assert list(out) == ["both"] and seen == [(widths["h.png"], [["home"]])]
+
+    seen.clear()
+    K.club_kit_views(entry, brands, s)
+    assert sorted((w, g[0][0]) for w, g in seen) == [(10, "home"), (20, "away"), (30, "away")]
+
+
+def test_load_logo_keys_out_the_plate_of_a_tightly_trimmed_jpeg(tmp_path):
+    # The mark runs into two edges, so the border is not uniform; the white
+    # plate must still go. A picture with no dominant border colour keeps it.
+    from app.generic import gallery as G
+
+    im = Image.new("RGB", (100, 60), (255, 255, 255))
+    ImageDraw.Draw(im).rectangle((0, 30, 50, 59), fill=(20, 20, 20))
+    im.save(tmp_path / "tight.jpg", quality=95)
+    out = np.asarray(G.load_logo(tmp_path / "tight.jpg"))
+    assert out.shape[0] <= 33 and out.shape[1] <= 54              # plate gone: cropped to the mark
+
+    noise = np.random.default_rng(0).integers(0, 255, (60, 100, 3), dtype=np.uint8)
+    Image.fromarray(noise).save(tmp_path / "photo.jpg", quality=95)
+    assert np.asarray(G.load_logo(tmp_path / "photo.jpg"))[..., 3].min() == 255

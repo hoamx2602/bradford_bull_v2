@@ -150,14 +150,19 @@ def main() -> int:
     entry = reg.club_entry(args.club)
     art = hashlib.sha1(Path(G.__file__).read_bytes() + Path(artefacts_mod.__file__).read_bytes()
                        + Path(kit_paste.__file__).read_bytes()
-                       + (Path(kit_paste.__file__).parent / "view_pose.py").read_bytes())
+                       + (Path(kit_paste.__file__).parent / "view_pose.py").read_bytes()
+                       + (Path(kit_paste.__file__).parent / "print_on.py").read_bytes())
     for b in brands:
         for f in entry.pack.brands[b].logos:
             fp = entry.base_dir / f
             art.update(fp.read_bytes() if fp.is_file() else b"")
     art_digest = art.hexdigest()
-    kit_digest = hashlib.sha1(b"".join((entry.base_dir / img.file).read_bytes()
-                                       for k in entry.pack.kits.values() for img in k.images)).hexdigest()
+    # the kit pictures and the per-brand print surfaces (their photos included)
+    surfaces = {name: {b: p.model_dump() for b, p in k.print_on.items()} for name, k in entry.pack.kits.items()}
+    pictures = [img.file for k in entry.pack.kits.values() for img in k.images]
+    pictures += sorted({w.file for k in entry.pack.kits.values() for p in k.print_on.values() for w in p.windows})
+    kit_digest = hashlib.sha1(json.dumps(surfaces, sort_keys=True).encode()
+                              + b"".join((entry.base_dir / f).read_bytes() for f in pictures)).hexdigest()
 
     # OCR: words per brand from names + logo files, text per crop
     words, crop_texts = {}, [[] for _ in crops]
@@ -225,6 +230,7 @@ def main() -> int:
                                              s.generic_synth_roll_sd_deg, s.generic_synth_roll_wide_share,
                                              s.generic_synth_roll_max_deg, s.generic_synth_yaw_max_deg,
                                              s.generic_synth_pitch_max_deg, s.generic_synth_view_focal,
+                                             s.generic_synth_soften,
                                              kit_digest]
                                             ).encode()).hexdigest()[:8]
         embs = {}

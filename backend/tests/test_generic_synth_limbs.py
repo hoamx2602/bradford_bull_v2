@@ -169,3 +169,19 @@ def test_kit_logos_pick_the_variant_printed_on_that_kit():
     assert b.logos_on("away") == ["a.png", "b.png"]
     with pytest.raises(ValueError, match="not listed"):
         Brand(name="B", logos=["a.png"], kit_logos={"home": ["c.png"]})
+
+
+def test_only_brands_worn_on_the_kit_lend_their_artwork():
+    # The layout shuffle deals any loaded artwork into any slot, so an away-only
+    # sponsor must not be loaded for a home render (it was: Floor Tonic).
+    pack = ClubPack(
+        club="c", name="C", league="l", season="s", valid_from=date(2025, 1, 1),
+        kits={k: {"name": k, "images": [{"file": "k.jpg", "views": ["front"]}]} for k in ("home", "away")},
+        brands={"both": {"name": "Both", "logos": ["h.png", "a.png"], "slots": {"home": ["s1"], "away": ["s1"]},
+                         "kit_logos": {"home": ["h.png"], "away": ["a.png"]}},
+                "away_only": {"name": "Away only", "logos": ["x.png"], "slots": {"away": ["s2"]}}},
+    )
+    assert pack.artwork_on("home") == {"both": ["h.png"]}
+    assert pack.artwork_on("away") == {"both": ["a.png"], "away_only": ["x.png"]}
+    with pytest.raises(KeyError):
+        pack.artwork_on("hom")

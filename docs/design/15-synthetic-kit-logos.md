@@ -44,13 +44,36 @@ Mô phỏng từng điều đó, mọi kích thước đều tương đối (the
    - Ba góc: nghiêng trong mặt phẳng (cầu thủ nghiêng người, va chạm, nằm sân), xoay ngang (thân quay đi nên logo hẹp lại), và góc từ trên xuống (camera đặt cao, thân cúi). Phép chiếu dùng camera ở xa, gần như affine.
    - Trước khi xoay, mảnh vải được nối dài bằng chính vải không có logo (lật gương). Vì vậy góc ảnh không bao giờ trống, cũng không có logo bị lật gương.
    - Box vẫn là hình chữ nhật thẳng, nên logo nghiêng thì box chứa nhiều vùng xung quanh hơn, đúng như box detect thật.
-   - Khoảng góc hiện là **ước lượng [SL]**: nghiêng chuẩn 15°, 15 % mẫu nghiêng bất kỳ tới 90°; xoay ngang tới 60°; từ trên xuống tới 30°. Sẽ thay bằng phân bố đo từ pose trên trận đầy đủ.
+   - Khoảng góc (sửa 2026-12-16): nghiêng chuẩn 10°, 5 % mẫu nghiêng bất kỳ tới 90°; xoay ngang tới 45°; từ trên xuống tới 30° (**ước lượng [SL]**, chưa đo pitch). Trước đó 15° / 15 % / 60°. Sẽ thay bằng phân bố đo từ pose trên trận đầy đủ.
+   - Chỉnh bằng hình dạng box [ĐO-DA]: logo ngang bị xoay thì box tiến về vuông, nên so phân bố log(rộng/cao) của box thật (`real_home_crops_2026-12-16`, 12 brand có ≥ 30 crop) với box giả, khoảng cách Wasserstein trung bình: trước 0,194, sau 0,137 (tốt hơn ở 10/12 brand). Các mức nghiêng 10–15° và xoay 30–45° cho 0,13–0,14, nên không nhạy trong vùng này. Chỉ một nguồn hình.
    - `gallery.camera` không còn thêm méo phối cảnh ngẫu nhiên cho các mẫu này, vì góc đã nằm trong mẫu.
 5. **`views`**: cắt như crop của detection, qua `gallery.camera`. Mỗi mẫu chọn đều một kit trước, rồi mới chọn mảnh vải trong kit đó.
 
+Sửa 2026-12-16:
+
+- **Mỗi kit một bộ logo và vải riêng** (`ClubPack.artwork_on`). Trước đó mọi bản màu được in lên vải của mọi kit, kể cả brand không có trên kit đó. `synth_kit_paste.py --kit home` chỉ sinh một kit.
+- **Nền JPEG cắt sát chữ** (`gallery._key_out_border`) được tách theo tỉ lệ viền cùng màu, không theo độ lệch chuẩn; trước đó ACS và Bartercard mang theo ô trắng.
+- **In đúng file:** khi file trong Club Pack đã đúng màu kit, đặt `GENERIC_SYNTH_PRINT_VISIBLE=0` để không đổi sang một màu mực. Mẫu áo nhà: `DATA_ROOT/results/synth_kit_home_2026-12-16/`.
+- **Nền thật của từng logo** (`Kit.print_on`, `synth/print_on.py`). Cơ chế: logo vai, ngực, cổ nằm vắt qua chevron, nhưng bộ mô phỏng chỉ lấy ô vải một màu. Club Pack khai báo, theo brand, các ô không có logo trên ảnh áo thật hoặc kit sheet, kèm `keyline` (viền chữ) và `logo_width`. Brand không khai báo thì giữ ô vải trơn như cũ. Bulls: Chadwick Lawrence, ATM (viền trắng, vai cam/đen), Romantica, MNA ×2 (cổ đỏ/cam), Bartercard (tay trắng, viền đỏ), lấy từ `kits/home-photo-{1,2}.jpg`.
+- **Độ mềm** (`generic_synth_soften`, mặc định 0,55–0,85). Cơ chế: crop phát sóng chứa ít chi tiết hơn số pixel của nó (upscale, nén). Đo [ĐO-DA] bằng phần dư sau khi thu 1/2 rồi phóng lại, chia cho độ lệch chuẩn (trung vị theo cạnh dài; `synth_kit_home_2026-12-16` so với `real_home_crops_2026-12-16`): trước 0,20 / 0,16 / 0,12 / 0,09, sau 0,15 / 0,12 / 0,085 / 0,055, thật 0,11 / 0,13 / 0,095 / 0,07 (các nhóm <48, 48–80, 80–128, 128–200 px). Khoảng này chỉnh trên một nguồn hình, chưa kiểm trên đài hay trận khác.
+- **Còn lệch so với crop thật (xem bằng mắt):** Paints & Lacquers và EM Workwear rõ chữ hơn; ánh sáng màu yếu hơn.
+
+**E0 sau lần sửa này [ĐO-DA]** (2026-12-16; 717 crop có artwork, 23 block, SigLIP 2 naflex, `open`, chỉ ảnh; artwork hiện tại; `results/synth_kit_home_2026-12-16/e0/{old,kit,new}`):
+
+| Gallery `kitpaste` | `open` | Hiệu theo cặp (CI 95 %) |
+|---|---|---|
+| công thức cũ (nền trơn, không làm mềm, góc cũ, `PRINT_VISIBLE=0.6`) | 0,54 | |
+| thêm `print_on`, độ mềm, `PRINT_VISIBLE=0` | 0,60 | +0,066 [+0,014; +0,142] so với cũ |
+| thêm góc mới | 0,64 | +0,039 [+0,009; +0,070] so với dòng trên |
+| (đối chiếu) broadcast | 0,60 | `kitpaste` mới hơn +0,043 [−0,016; +0,144], chưa có ý nghĩa |
+
+- Ở cấu hình chốt (`pose`+prior mềm, ngực/lưng): broadcast 0,74, `kitpaste` mới 0,64, broadcast + `kitpaste` mới 0,74. **Mẫu giả chưa làm cấu hình chốt tốt hơn.**
+- Brand tăng rõ nhất là brand có `print_on`: Romantica 0,03 → 0,94 (36 crop), ATM 0,13 → 0,87 (39 crop). Chadwick Lawrence 0 → 1 nhưng chỉ có 1 crop, không kết luận được.
+- Phạm vi: 5 clip home, một đài, nhãn là của model specialist (chưa phải người gán). Độ mềm và góc chỉnh trên crop Roboflow; chưa kiểm hai bộ này có trùng trận hay không. Clip video không có trên máy đo, kích thước frame lấy từ dump.
+
 ## 3. Kết quả đo [ĐO-DA]
 
-Giao thức E0, cùng 717 crop (347 crop có vùng pose), SigLIP 2 không train. Gallery `kitpaste` dùng vải của đúng kit mặc trong 5 clip (home), như Fixture Pack sẽ cho biết. Trong ngoặc là CI 95 % bootstrap theo block 5 giây.
+Giao thức E0, cùng 717 crop (347 crop có vùng pose), SigLIP 2 không train. Gallery `kitpaste` dùng vải của đúng kit mặc trong 5 clip (home), như Fixture Pack sẽ cho biết. Bảng dưới đo 2026-12-09, trước các sửa 2026-12-16 ở §2. Trong ngoặc là CI 95 % bootstrap theo block 5 giây.
 
 | Gallery | Mẫu / file / cỡ | `open`, có artwork | `pose`+prior mềm, ngực/lưng |
 |---|---|---|---|
